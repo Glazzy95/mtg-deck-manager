@@ -127,5 +127,10 @@ sets.preise._http = lambda pfad, *a: {"data": [{"code": "aaa", "name": "Alpha"}]
 assert sets.setnamen(cache) == {"AAA": "Alpha"}, "kaputter Cache: neu laden"
 assert json.loads(cache.read_text(encoding="utf-8")) == {"AAA": "Alpha"} and not cache.with_suffix(".json.tmp").exists()
 print("OK   kaputter Cache")
+# F-3-4: Rare-Slot, Titel A besessen 4 / Deck 5 (ueber dem Cap), Titel B neu: EV_deck ueberschreitet das Slotgewicht nicht
+zr = sets.rechnen({"ZZZ": {"A": "rare", "B": "rare"}}, {"A": 4}, {"A": 5, "B": 1}, regeln, set(), {})
+gew_rare = regeln["slots"]["rare"] * (1 - regeln["mythic_rate"])
+assert zr[0]["ev_deck"] == round(gew_rare, 3), zr[0]["ev_deck"]
+print("OK   EV Deck Rare: brauch nur ueber neue Titel")
 TMP.cleanup()
 print("alle Tests ok")

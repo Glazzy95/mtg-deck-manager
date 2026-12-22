@@ -13,10 +13,12 @@ import datetime
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
 
+import atomar
 import decknamen
 import deckloeschen
 import ergebnisse
@@ -174,7 +176,7 @@ def _datum(v):
             j, mo, t = map(int, m.groups())
         elif m := re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", s):
             mo, t, j = map(int, m.groups())
-        elif s.isdigit():
+        elif s.isdecimal() and len(s) <= 19:  # laenger: kein Zeitstempel; int() waere bei sehr langen Zahlen ein Fehler
             n = int(s)
         else:
             return None
@@ -183,6 +185,8 @@ def _datum(v):
                 return datetime.date(j, mo, t)
             except ValueError:
                 return None
+    elif isinstance(v, float) and not math.isfinite(v):  # JSON Infinity / NaN: kein Datum
+        return None
     elif isinstance(v, int | float) and not isinstance(v, bool):
         n = int(v)
     if n is None:
@@ -232,10 +236,14 @@ def _kartenname(k) -> str:
     return _text(k[0], 150) if isinstance(k, tuple | list) and k and k[0] else ""
 
 
-def _id(name: str, vergeben: set, belegt=frozenset()) -> str:
+def _id(name: str, vergeben: set, belegt=frozenset(), vorhanden=frozenset()) -> str:
     """<Slug> ohne Format (1.2.0), nur Zeichen aus ergebnisse.DECK_RE, hoechstens 60.
     Kollision im selben Import (vergeben) oder mit einem vorhandenen Deck anderen Formats (belegt): -2, -3 ..."""
     basis = (papierdecks.deck_id(name) or "Deck")[:ID_MAX].rstrip("-_") or "Deck"
+    # bis 1.22.1 wurde "Pokémon" zu "Pok-mon": liegt so ein Deck schon da, bleibt es dabei (Ergebnisse, Notizen)
+    frueher = re.sub(r"[^A-Za-z0-9_-]+", "-", name.translate(decknamen.UML)).strip("-_")[:ID_MAX].rstrip("-_")
+    if frueher.casefold() in vorhanden:
+        basis = frueher
     did, n = basis, 1
     while did.casefold() in vergeben or did.casefold() in belegt or not ergebnisse.DECK_RE.fullmatch(did):
         n += 1  # Windows: Gross/klein gleich
@@ -329,7 +337,7 @@ def _decks(heute=None, ohne_alte: bool = False) -> list:
     formate = {} if ohne_alte else {p.stem.casefold(): _format_datei(p) for p in _alte()}
     for d in out:
         belegt = {k for k, f in formate.items() if f.casefold() != d["format"].casefold()}
-        d["vorschlag_id"] = _id(d["name"], vergeben, belegt)
+        d["vorschlag_id"] = _id(d["name"], vergeben, belegt, formate.keys() - belegt)
         d["existiert"] = (o / f"{d['vorschlag_id']}.txt").exists()
     return out
 
@@ -424,9 +432,7 @@ def importieren(keys, alte_in_papierkorb: bool = False, heute=None) -> dict:
         if text is None:
             ueber.append({"name": d["name"], "grund": _grund("leer")})
             continue
-        tmp = ziel.with_name(ziel.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, ziel)
+        atomar.schreiben(ziel, text)
         geholt.append({"id": d["vorschlag_id"], "name": d["name"], "unbekannt": d["unbekannt"]})
     ueber += [{"name": "", "grund": _grund("fehlt")} for _ in range(fehlt)]
     unbekannt = sum(g["unbekannt"] for g in geholt)

@@ -160,6 +160,7 @@ def nachladen(namen, erneuern: bool = False) -> dict:
 
 
 def _nachladen(namen, erneuern: bool) -> dict:
+    preise._lesen_strikt(_datei())  # gesperrt: OSError, nichts holen, nichts ueberschreiben
     db = lesen()
     k = db["karten"]
     wunsch = {n.strip() for n in namen if isinstance(n, str) and 0 < len(n.strip()) <= 150}

@@ -7,8 +7,9 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
-HERE = Path(__file__).resolve().parent
+HERE =Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import papierdb  # noqa: E402
 import papierregeln  # noqa: E402
@@ -197,6 +198,18 @@ class Papierdb(unittest.TestCase):
         r = papierdb.nachladen(["", "x" * 151, 5, None, "Sol Ring"])
         self.assertEqual(r["neu"], 1)
         self.assertEqual(LOGG["namen"], ["Sol Ring"])
+
+    def test_gesperrter_cache_wird_nicht_ueberschrieben(self):
+        """Gesperrte papier_karten.json: nichts holen und nichts schreiben. Kaputte Datei: neu aufbauen."""
+        p = papierdb._datei()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("{kaputt", encoding="utf-8")
+        with mock.patch.object(preise.atomar, "lesen", side_effect=PermissionError), self.assertRaises(OSError):
+            papierdb.nachladen(["Sol Ring"])
+        self.assertEqual(p.read_text(encoding="utf-8"), "{kaputt")
+        self.assertEqual(LOGG["namen"], [])  # kein Netzaufruf
+        self.assertEqual(papierdb.nachladen(["Sol Ring"])["neu"], 1)
+        self.assertIn("Sol Ring", papierdb.lesen()["karten"])
 
     def test_preise_lesen_fuellt_auf(self):
         papierdb.nachladen(["Sol Ring"])

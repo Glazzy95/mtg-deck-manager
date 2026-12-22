@@ -84,7 +84,12 @@ def scan(anchors, known):
         for base, size in _regions(h):
             if size < 4096 * 4:
                 continue
-            data, fertig = _read(h, base, size), []  # fertig: Bereiche schon gelesener Listen
+            try:
+                data = _read(h, base, size)
+            except MemoryError:  # grosser Bereich ohne Speicher: ueberspringen, die Suche laeuft weiter
+                log.info("region skipped: MemoryError size=%d", size)
+                continue
+            fertig = []  # fertig: Bereiche schon gelesener Listen
             for m in rx.finditer(data):
                 off = m.start()
                 if off % 4:

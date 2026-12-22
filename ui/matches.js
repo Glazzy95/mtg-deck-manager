@@ -298,9 +298,18 @@
           },
         );
       };
+      const bez = x[0] + " · " + l.fn[x[1]];
       r.append(
-        h("button", { type: "button", class: "lang", "data-aktion": "aendern", onclick: edit }, l.aend),
-        h("button", { type: "button", class: "lang", "data-aktion": "loeschen", onclick: loesch }, l.weg1),
+        h(
+          "button",
+          { type: "button", class: "lang", "data-aktion": "aendern", onclick: edit, "aria-label": l.aend + ": " + bez },
+          l.aend,
+        ),
+        h(
+          "button",
+          { type: "button", class: "lang", "data-aktion": "loeschen", onclick: loesch, "aria-label": l.weg1 + ": " + bez },
+          l.weg1,
+        ),
       );
       return r;
     };

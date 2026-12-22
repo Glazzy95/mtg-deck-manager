@@ -117,14 +117,14 @@ def pruefen(fmt: str, main: dict, side: dict, karten: dict) -> tuple[list, dict]
     key = fmt.lower()
     for c in sorted(alle):
         k, n = karten.get(c), alle[c]
+        if not k:  # unbekannt (ohne Daten): kein Fehler, auch nicht bei der Kopiezahl
+            continue
         g = grenze(fmt, c, k)
         if n > g:
             de = f"{c}: {n} Kopien, höchstens {g}." if not cmd or g > 1 else f"{c}: nur 1 Kopie erlaubt (Singleton)."
             fehler.append(
                 _m(de, f"{c}: {n} copies, at most {g}." if not cmd or g > 1 else f"{c}: only 1 copy (singleton).")
             )
-        if not k:
-            continue
         if k.get("papier") is False:
             fehler.append(_m(f"{c} gibt es nicht als Papierkarte.", f"{c} does not exist as a paper card."))
         elif (k.get("legal") or {}).get(key) is False:

@@ -5,6 +5,7 @@ Start: python -I _test\\test_arenadecks.py
 
 import datetime
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import threading
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app  # noqa: E402  (bindet routen.A; wird unten durch ein Fake ersetzt)
@@ -188,6 +190,17 @@ class Lesen(Basis):
         self.log(hook({"a": inhalt(MAIN60), "b": inhalt(MAIN60)}, n))
         self.assertEqual(sorted(self.namen()), ["Precon_July_B", "Zeile zwei Tab"])
 
+    def test_kaputtes_datum_bricht_liste_nicht(self):
+        """Ueberlange Ziffernfolge, JSON-Infinity, NaN und hochgestellte Ziffer als Datum: kein Datum, andere Decks bleiben."""
+        for v in ("9" * 5000, "\u00b2", float("inf"), float("-inf"), float("nan")):
+            self.assertIsNone(arenadecks._datum(v), repr(v)[:20])
+        n = {"x": summary("x", "Kaputt", gespielt="9" * 5000, geaendert=float("inf")), "y": summary("y", "Gut")}
+        self.log(hook({"x": inhalt(MAIN60), "y": inhalt(MAIN60)}, n))
+        r = {d["name"]: d for d in arenadecks.liste(HEUTE)}
+        self.assertEqual(set(r), {"Kaputt", "Gut"})
+        self.assertEqual(r["Kaputt"]["zuletzt"], "")
+        self.assertEqual(r["Gut"]["zuletzt"], (HEUTE - datetime.timedelta(days=5)).isoformat())
+
 
 class Vorauswahl(Basis):
     def test_regel_format_90_tage_40_karten(self):
@@ -290,6 +303,22 @@ class Deckdatei(Basis):
         self.assertTrue((self.decks() / "Mein-Brawl.txt").read_text(encoding="utf-8").startswith("# Format: Gladiator\n# Aus Arena geholt am 2026-12-04\nCommander\n1 Sol Ring (CMM) 1\n\nDeck\n"))
         self.assertEqual(list(self.decks().glob("*.tmp")), [])  # atomar, kein Rest
 
+    def test_gesperrte_datei_speichert_trotzdem(self):
+        """F-1-1: Zieldatei kurz gesperrt (Windows) -> Deck wird trotzdem geschrieben, kein .tmp-Rest."""
+        self.log(hook({"s": inhalt([(1, 4), (5, 2), (2, 54)])}, {"s": summary("s", "Gesperrt Deck")}))
+        echt, n = os.replace, [0]
+
+        def gesperrt(a, b):
+            if str(b).endswith(".txt") and n[0] == 0:
+                n[0] += 1
+                raise PermissionError("gesperrt")
+            return echt(a, b)
+
+        with mock.patch("os.replace", gesperrt):
+            r = self.holen()
+        self.assertEqual((n[0], [g["id"] for g in r["geholt"]]), (1, ["Gesperrt-Deck"]))
+        self.assertEqual(list(self.decks().glob("*.tmp")), [])
+
     def test_historicbrawl_wird_brawl(self):
         """Arena-HistoricBrawl -> Format Brawl; Kommandeur nur in der Kommandozone, kein Begleiter, kein Sideboard."""
         n = {"h": summary("h", "Kommandeur Test", fmt="HistoricBrawl")}
@@ -347,6 +376,15 @@ class Deckdatei(Basis):
         self.assertEqual((self.decks() / "Alt-Zwei.txt").read_text(encoding="utf-8"), alt)
         self.assertEqual(rl.p_wiederherstellen({"modus": "arena", "eintrag": "Mono-Green"})[0], 409)
         self.assertIn("# Aus Arena geholt am", (self.decks() / "Mono-Green.txt").read_text(encoding="utf-8"))
+
+    def test_akzent_alte_id_bleibt(self):
+        """"Pokémon" wird Pokemon; liegt das Deck noch unter der frueheren ID Pok-mon, bleibt es dabei."""
+        self.log(hook({"a": inhalt(MAIN60)}, {"a": summary("a", "Pokémon")}))
+        d = arenadecks.liste(HEUTE)[0]
+        self.assertEqual((d["vorschlag_id"], d["existiert"]), ("Pokemon", False))
+        (self.decks() / "Pok-mon.txt").write_text(f"# Format: {d['format']}\nDeck\n4 Opt\n", encoding="utf-8")
+        d = arenadecks.liste(HEUTE)[0]
+        self.assertEqual((d["vorschlag_id"], d["existiert"]), ("Pok-mon", True))
 
     def test_gleicher_name_anderes_format(self):
         """Schema ohne Format: gleicher Arena-Name in zwei Formaten -> zweites Deck -2; gleiches Format = existiert."""

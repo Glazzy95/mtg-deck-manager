@@ -1,13 +1,17 @@
 """test_preise 1.0.0: Test von preise.py gegen einen lokalen Fake-Scryfall (kein Netz). Start: python -I _test\test_preise.py"""
 
+import http.client
+import io
 import json
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -16,6 +20,13 @@ import preise  # noqa: E402
 
 FIX = HERE / "preise"
 LOGG = {"anfragen": [], "429": False, "boese": False}
+
+
+class Abgebrochen(io.BytesIO):
+    """Antwort, deren Uebertragung mitten im Body abbricht (Content-Length groesser als Inhalt)."""
+
+    def read(self, *_a):
+        raise http.client.IncompleteRead(b"x" * 10, 90)
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -239,6 +250,25 @@ class Preise(unittest.TestCase):
         with self.assertRaises(OSError):
             preise._http("/weiter")
         self.assertEqual(LOGG["anfragen"], [])  # Ziel nie angefragt
+
+    def test_abgebrochene_antwort_ist_offline(self):
+        """Body kuerzer als Content-Length: OSError wie offline, kein Absturz, nichts geschrieben."""
+        with mock.patch.object(preise, "_opener") as op:
+            op.open.side_effect = lambda *_a, **_k: Abgebrochen()
+            r = preise.aktualisieren()
+        self.assertFalse(r["ok"])
+        self.assertFalse((self.root / "out" / "preise.json").exists())
+        self.assertFalse((self.root / "out" / "papier_standard.json").exists())
+
+    def test_retry_after_unsinnig(self):
+        """Retry-After -1 oder nan: kein ungueltiger time.sleep-Wert, der Abruf wird wiederholt."""
+        for wert in ("-1", "nan"):
+            fehler = urllib.error.HTTPError("u", 429, "Too Many", {"Retry-After": wert}, io.BytesIO(b"{}"))
+            with mock.patch.object(preise, "_opener") as op, mock.patch.object(preise.time, "sleep") as sl:
+                op.open.side_effect = [fehler, io.BytesIO(b'{"object":"list","data":[]}')]
+                self.assertEqual(preise._http("/cards/collection", {"identifiers": []}), {"object": "list", "data": []})
+            self.assertEqual(op.open.call_count, 2)
+            self.assertTrue(all(c.args[0] >= 0 for c in sl.call_args_list), sl.call_args_list)
 
     def test_lesen_und_budget(self):
         self.assertEqual(preise.lesen(), {"stand": None, "karten": {}, "budget_eur": 100})

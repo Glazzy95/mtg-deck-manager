@@ -44,6 +44,7 @@
       hinweis:
         "Vorschlag, Spielstärke nicht geprüft. Erst Speichern übernimmt ihn, die alte Fassung kommt in den Verlauf.",
       fehl: "Legal machen fehlgeschlagen.",
+      geaendert: "Der Text im Editor hat sich während des Umbaus geändert. Vorschlag nicht übernommen, bitte erneut „Legal machen“ wählen.",
       liste: "Tauschliste",
     },
     en: {
@@ -63,6 +64,7 @@
       rest: "Still not legal:",
       hinweis: "Suggestion, playing strength not checked. Only Save applies it; the old version goes into the history.",
       fehl: "Make legal failed.",
+      geaendert: "The editor text changed during the rebuild. Suggestion not applied; run “Make legal” again.",
       liste: "Swap list",
     },
   };
@@ -124,9 +126,10 @@
     leeren();
     bE.disabled = true;
     E.hinweis(l.lauf);
+    const gesendet = E.text(); // Stand beim Absenden / text as sent
     let r = null;
     try {
-      r = await DM.api.post("/api/deck/legal", { modus: E.modus(), text: E.text(), format: E.fmt() });
+      r = await DM.api.post("/api/deck/legal", { modus: E.modus(), text: gesendet, format: E.fmt() });
     } catch {
       r = null;
     }
@@ -134,6 +137,11 @@
     bE.disabled = false;
     if (!r || r._http >= 400 || typeof r.text !== "string" || !Array.isArray(r.getauscht)) {
       E.hinweis((r && r.fehler && DM.t(r.fehler)) || l.fehl);
+      return;
+    }
+    // Text im Editor geändert: Vorschlag nicht übernehmen / editor text changed: suggestion not applied
+    if (E.text() !== gesendet) {
+      E.hinweis(l.geaendert);
       return;
     }
     if (!r.geaendert) {

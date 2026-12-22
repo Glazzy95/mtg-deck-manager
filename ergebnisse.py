@@ -64,7 +64,9 @@ def schreiben_roh(daten: dict, modus: str = "arena") -> None:
 def offen_lesen_roh() -> dict:
     """Ohne Lock; nur innerhalb von LOCK. Kaputte Datei: ValueError (Aufrufer melden, nie ueberschreiben)."""
     d = json.loads(OFFEN.read_text(encoding="utf-8")) if OFFEN.exists() else {}
-    return d if isinstance(d, dict) else {}
+    if not isinstance(d, dict):  # gueltiges JSON ohne Objekt (z. B. [] oder null): wie kaputt, nie leer ueberschreiben
+        raise ValueError("ergebnisse_offen.json ist kein JSON-Objekt")
+    return d
 
 
 def offen_schreiben_roh(daten: dict) -> None:

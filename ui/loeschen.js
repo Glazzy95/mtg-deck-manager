@@ -355,7 +355,11 @@
           h("h2", null, t.titel + " (" + liste.length + ")"),
           h("p", { class: "hint" }, t.hint),
           liste.map((e) => {
-            const b = h("button", { type: "button", class: "lang", "data-eintrag": e.eintrag }, t.rest);
+            const b = h(
+              "button",
+              { type: "button", class: "lang", "data-eintrag": e.eintrag, "aria-label": t.rest + ": " + e.id },
+              t.rest,
+            );
             b.addEventListener("click", async () => {
               b.disabled = true;
               try {

@@ -28,6 +28,25 @@ FARBE = {"Gruen Karte": "G", "Blau-Gruen Karte": "U", "Gruen Karte 2": "G"} | {
 GEHEIM = ("TESTNAME_XYZ", "TESTUSERID_123", "TESTGEGNER_ABC", "TESTUSERID_999")
 
 
+def _deckdatei(fmt: str, karten: dict) -> str:
+    return f"# Format: {fmt}\nDeck\n" + "".join(f"{n} {k}\n" for k, n in karten.items())
+
+
+def _match(m: str, eigen: dict) -> dict:
+    """Die Felder eines Matches, die matches._verarbeiten braucht."""
+    return {
+        "m": m,
+        "zeit": "2026-12-02T10:00:00",
+        "ev": "Brawl",
+        "bo": 1,
+        "erg": "S",
+        "sp": "1-0",
+        "eigen": eigen,
+        "g_karten": [],
+        "g_farben": "",
+    }
+
+
 class Sammler(logging.Handler):
     def __init__(self):
         super().__init__()
@@ -137,6 +156,27 @@ class Matches(unittest.TestCase):
         self.assertEqual(ergebnisse.siegquote("Fake-Rot")["gesamt"], [2, 3])
         self.assertEqual(matches.einlesen_lokal()["neu"], 0)  # verworfenes kommt nicht wieder
 
+    def test_brawl_100_karten_nicht_auto(self):
+        """Brawl (100 Karten): 51 gemeinsame Karten sind 51 %, kein Auto-Zuordnen zum Geschwisterdeck."""
+        gespielt = {f"Brawl Karte {i:02d}": 1 for i in range(100)}  # gespieltes Deck liegt nicht in decks/
+        geteilt = {f"Brawl Karte {i:02d}": 1 for i in range(51)}
+        fremd = {f"Brawl Fremd {i:02d}": 1 for i in range(49)}
+        (self.w / "decks" / "Brawl-X.txt").write_text(_deckdatei("Brawl", geteilt | fremd), encoding="utf-8")
+        r = matches._verarbeiten([_match("d" * 16, gespielt)])
+        self.assertEqual((r["neu"], r["zugeordnet"], r["offen"]), (1, 0, 1))
+        o = matches.offen()["offen"][0]
+        self.assertEqual((o["aehnlich"], o["deck_vorschlag"]), (0.51, None))
+
+    def test_60_karten_unveraendert(self):
+        """60er-Deck mit 51 gemeinsamen Karten sind 85 %: wie bisher zugeordnet."""
+        gespielt = {f"Kurz Karte {i:02d}": 1 for i in range(60)}
+        geteilt = {f"Kurz Karte {i:02d}": 1 for i in range(51)}
+        fremd = {f"Kurz Fremd {i:02d}": 1 for i in range(9)}
+        (self.w / "decks" / "Kurz-X.txt").write_text(_deckdatei("Standard", geteilt | fremd), encoding="utf-8")
+        r = matches._verarbeiten([_match("e" * 16, gespielt)])
+        self.assertEqual((r["neu"], r["zugeordnet"], r["offen"]), (1, 1, 0))
+        self.assertEqual(list(ergebnisse.lesen()), ["Kurz-X"])
+
     def test_roh_und_datei(self):
         sys.argv, alt = ["matches.py", "--roh"], sys.argv
         try:
@@ -172,6 +212,19 @@ class Matches(unittest.TestCase):
             self.assertNotIn(t, f.read_text(encoding="utf-8"), f.name)
         s = [x for x in matches.offen()["offen"] if x["m"] == "b" * 16][0]
         self.assertEqual((s["ev"], s["sp"], s["g_karten"]), ("", "", ["Blau Karte 1"]))
+
+    def test_zugeordnet_steht_nicht_mehr_offen(self):
+        """F-2-4: Match steht schon im Deck und noch offen (Absturz dazwischen): nie doppelt zaehlen."""
+        m = "d" * 16
+        eintrag = {"m": m, "datum": "2026-12-01", "erg": "S", "sp": "1-0", "ev": "", "g_vorschlag": "?"}
+        log_eintrag = ["2026-12-01", "S", {"g": "farben:UG", "q": "log", "m": m}]
+        ergebnisse.DATEI.write_text(json.dumps({"Fake-Rot": [log_eintrag]}), encoding="utf-8")
+        ergebnisse.OFFEN.write_text(json.dumps({"offen": [eintrag], "gesehen": [m]}), encoding="utf-8")
+        self.assertNotIn(m, [x["m"] for x in matches.offen()["offen"]])
+        self.assertFalse(matches.zuordnen(m, "Fake-Rot", None))
+        matches.einlesen_lokal()
+        self.assertNotIn(m, [x["m"] for x in ergebnisse.offen_lesen_roh()["offen"]])
+        self.assertEqual(sum(1 for x in ergebnisse.lesen()["Fake-Rot"] if x[2].get("m") == m), 1)
 
     def test_fifo(self):
         gesehen = [f"{i:016x}" for i in range(2100)]
@@ -241,6 +294,24 @@ class Matches(unittest.TestCase):
         self.assertEqual(r.get("fehler"), "JSONDecodeError")
         self.assertEqual(ergebnisse.OFFEN.read_text(encoding="utf-8"), kaputt)
         self.assertFalse(ergebnisse.DATEI.exists())
+
+    def test_offen_kein_objekt_meldet_fehler(self):
+        """Gueltiges JSON ohne Objekt (z. B. [] oder null von Hand): fehler, Datei bleibt, nichts geschrieben."""
+        for kein in ("[]", "null"):
+            ergebnisse.OFFEN.write_text(kein, encoding="utf-8")
+            r = matches.einlesen_lokal()
+            self.assertEqual(r.get("fehler"), "ValueError")
+            self.assertEqual(ergebnisse.OFFEN.read_text(encoding="utf-8"), kein)
+        self.assertFalse(ergebnisse.DATEI.exists())
+
+    def test_tiefe_verschachtelung_stoppt_nicht(self):
+        """Eine Zeile mit zu tiefer Verschachtelung (RecursionError) wird uebersprungen; Matches danach bleiben erhalten."""
+        log = self.w / "log" / "Player.log"
+        voll = log.read_text(encoding="utf-8")
+        log.write_text('{"x":' + "[" * 5000 + "]" * 5000 + "}\n" + voll, encoding="utf-8")
+        r = matches.einlesen_lokal()
+        self.assertNotIn("fehler", r)
+        self.assertEqual((r["neu"], r["zugeordnet"], r["offen"], r["remis"]), (4, 2, 2, 1))
 
     def test_halbe_matchzeile(self):
         """F14: Matchende in zwei Schreibvorgaengen (Teil 2 laenger als der Rand) wird gefunden."""

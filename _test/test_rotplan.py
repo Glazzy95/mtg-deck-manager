@@ -97,6 +97,19 @@ class Rot(unittest.TestCase):
         self.assertEqual(d["status"], "geschwaecht")
         self.assertEqual(d["ersatz"][0][1][0][0], "Mountain")
 
+    def test_arena_format_und_unbekannt(self):
+        """F-3-3: Arena-Historic-Deck fehlt in der Liste; Standard-Deck mit unbekannter Karte bleibt, mit Hinweis."""
+        (HERE / "rotplan").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=HERE / "rotplan") as tmp:
+            o = Path(tmp)
+            (o / "h.txt").write_text("# Format: Historic\n1 Alt A\n", encoding="utf-8")
+            (o / "s.txt").write_text("# Format: Standard\n2 Alt A\n1 Unbekannt X\n", encoding="utf-8")
+            r = rotplan.rotation("arena", ordner=o, rot=ROT, db=DB)
+        self.assertEqual([d["id"] for d in r["decks"]], ["s"])
+        d = r["decks"][0]
+        self.assertEqual(d["rotierend"], [["Alt A", 2]])
+        self.assertIn("1", d["hinweis"]["de"])
+
     def test_wie_seite_bauen(self):
         """Echte Decks: gleiche Regel wie d['rotiert'] (alle Standard-Drucke in rotierenden Sets)."""
         rot = json.loads((HERE.parent / "rotation.json").read_text(encoding="utf-8"))

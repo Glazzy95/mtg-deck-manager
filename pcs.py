@@ -16,6 +16,8 @@ import os
 import re
 import shutil
 
+import atomar
+
 VERSION = "1.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDARD: list = []
@@ -76,9 +78,7 @@ def vermerken(here, pc_name):
     """out\\sync_stand.json: welcher PC wann zuletzt die Sammlung geliefert hat (nur Name und Zeit)."""
     ziel = os.path.join(here, "out", "sync_stand.json")
     os.makedirs(os.path.dirname(ziel), exist_ok=True)
-    with open(ziel + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"pc": pc_name, "zeit": datetime.datetime.now().isoformat(timespec="seconds")}, f)
-    os.replace(ziel + ".tmp", ziel)
+    atomar.schreiben(ziel, json.dumps({"pc": pc_name, "zeit": datetime.datetime.now().isoformat(timespec="seconds")}))
 
 
 def stand(here):
@@ -110,6 +110,15 @@ def _zuruecknehmen(fertig: list, alt: str | None) -> int:
     return kaputt
 
 
+def _sicherung_name(ziel: str) -> str:
+    """Freier Name fuer die Sicherung: ziel.alt, sonst ziel.alt2, ... (eine liegengebliebene Sicherung bleibt erhalten)."""
+    alt, n = ziel + ".alt", 1
+    while os.path.exists(alt):
+        n += 1
+        alt = f"{ziel}.alt{n}"
+    return alt
+
+
 def ersetzen(out, quellen):
     """Alle Dateien nach out\\ ersetzen; bei Fehler (z. B. CSV in Excel offen) die schon ersetzten zurücknehmen."""
     fertig = []
@@ -118,7 +127,7 @@ def ersetzen(out, quellen):
         alt = None
         try:
             if os.path.exists(ziel):
-                alt = ziel + ".alt"
+                alt = _sicherung_name(ziel)
                 shutil.copy2(ziel, alt)
             os.replace(q, ziel)
             fertig.append((ziel, alt))
@@ -140,7 +149,9 @@ def ersetzen(out, quellen):
 
 
 def anker_zurueck(here, tmp, run, ssh_opt, go_scp, host="go"):
-    """Auf dem PC host erneuerte anchors.json zurückholen (nur gültig: Liste "Name:Zahl")."""
+    """Auf dem PC host erneuerte anchors.json zurückholen (nur gültig: Liste "Name:Zahl").
+    Ersetzt die eigene Datei: sync.sammlung hat sie vorher dorthin kopiert, zurück kommen dieselben Karten mit neuen
+    Anzahlen. Ohne das Ersetzen veralten die Anzahlen und der Speicher-Scan findet nichts mehr."""
     p = os.path.join(tmp, "anchors.json")
     rc, _ = run(["scp", "-q", *ssh_opt, f"{host}:{go_scp}/anchors.json", p], 60)
     try:

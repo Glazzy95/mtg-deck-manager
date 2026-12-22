@@ -37,6 +37,12 @@ class Fremd(unittest.TestCase):
         self.assertIn('d["fremd"] = decknamen.ist_fremd(d["id"])', s)
         self.assertIn('"plan_eigen"', s)
 
+    def test_dialog_schalter_laedt_neu(self):
+        """Import-Dialog: der Schalter wirkt erst nach dem Neuladen (Deckliste und Namen lesen ihn beim Laden)."""
+        s = (HERE / "ui" / "sync.js").read_text(encoding="utf-8")
+        self.assertIn("fremdNeu = true", s)
+        self.assertIn("if (ergebnis || fremdNeu)", s)
+
 
 if __name__ == "__main__":
     unittest.main()

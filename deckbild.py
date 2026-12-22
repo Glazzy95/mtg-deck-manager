@@ -79,7 +79,7 @@ def holen(modus: str, deck_id: str) -> dict:
             return LEER
         sid = wahl[1]["sid"]
         ziel, liste = BILDER / f"{sid}-art.webp", BILDER.parent / "deckbilder.json"
-        alle = preise._lesen_json(liste, {})
+        alle = preise._lesen_strikt(liste)  # gesperrt: OSError, nicht ueberschreiben
         if sid not in alle or not ziel.is_file():
             c = preise._http(f"/cards/{sid}")
             seite = c if c.get("image_uris") else (c.get("card_faces") or [{}])[0]

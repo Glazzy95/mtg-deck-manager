@@ -53,7 +53,7 @@ def parse_lines(lines, fmt="Standard"):
                 sec = "aus"  # Brawl kennt keinen Begleiter: nie in die Kommandozone zaehlen
             continue
         m = LINE.match(line)
-        if not m:
+        if not m or len(m.group(1)) > 6:  # int() ab 4301 Ziffern: ValueError (Python-Grenze), so eine Zeile zaehlt nicht
             continue
         n, name = int(m.group(1)), m.group(2)
         if sec == "aus":
@@ -64,6 +64,14 @@ def parse_lines(lines, fmt="Standard"):
         if m.group(3):
             suf.setdefault(name, (m.group(3).upper(), m.group(4)))
     return fmt, main, side, suf
+
+
+MENGE_ZU_GROSS = "Anzahl zu groß: höchstens 6 Stellen je Zeile. / Count too large: at most 6 digits per line."
+
+
+def menge_zu_gross(zeilen) -> bool:
+    """True, wenn eine Kartenzeile mehr als 6 Ziffern als Anzahl hat (parse_lines uebergeht sie)."""
+    return any(re.match(r"\s*\d{7,}[xX]?\s+\S", z) for z in zeilen)
 
 
 def _json(pfad):
@@ -248,8 +256,12 @@ def log(msg):
 
 
 def over(tot):
-    w = _json(P("wildcards.json"))
-    return [f"Budget {r}: {tot[r]} > {w[r]}" for r in RAR if tot[r] > w[r]], w
+    """-> (Budgetfehler, wildcards). Fehlt oder ist kaputt wildcards.json: Hinweis und None, Budget nicht geprueft."""
+    try:
+        w = _json(P("wildcards.json"))
+        return [f"Budget {r}: {tot[r]} > {w[r]}" for r in RAR if tot[r] > w[r]], w
+    except (OSError, ValueError, KeyError, TypeError):
+        return ["Budget: wildcards.json fehlt oder ist kaputt, nicht geprueft"], None
 
 
 def alle():
@@ -264,26 +276,39 @@ def alle():
         if kartendb(fmt) is None:
             print(f"FEHLER: out\\karten_{fmt}.json fehlt (kartendb.py ausfuehren)")
             return 2
-    by, errs = collection(), []
+    try:
+        by = collection()
+    except (OSError, ValueError, KeyError, TypeError):  # Sammlung fehlt oder kaputt: Daten fehlen, Exit 2
+        print("FEHLER: out\\mtga_collection.json fehlt oder ist kaputt (Sammlung lesen)")
+        return 2
+    errs = []
     for n, fmt, main, side, _ in decks:
         errs += check(n, main, side, kartendb(fmt))
     tot, _ = craft_need([(f, m, s) for _, f, m, s, _ in decks], by)
     oe, w = over(tot)
     errs += oe
-    print("Zu craften:", ", ".join(f"{r} {tot[r]}/{w[r]}" for r in RAR))
+    if w is None:  # wildcards.json fehlt oder kaputt: Budget ungeprueft, Daten fehlen (Exit 2)
+        print("Zu craften:", ", ".join(f"{r} {tot[r]}" for r in RAR))
+    else:
+        print("Zu craften:", ", ".join(f"{r} {tot[r]}/{w[r]}" for r in RAR))
     for n, fmt, main, side, _ in decks:
         t, _ = craft_need([(fmt, main, side)], by)
         print(f"  {n}: " + ", ".join(f"{r} {t[r]}" for r in RAR))
     for e in errs:
         print("FEHLER:", e)
     log(f"--alle decks={len(decks)} fremd={len(fremd)} craft={tot} fehler={len(errs)}")
-    return 1 if errs else 0
+    return 2 if w is None else (1 if errs else 0)
 
 
 def einzel(name):
     fmt, main, side, suf = parse(P("decks", name + ".txt"))
-    by, db = collection(), kartendb(fmt)
+    db = kartendb(fmt)
     rc, errs = 0, []
+    try:
+        by = collection()
+    except (OSError, ValueError, KeyError, TypeError):  # Sammlung fehlt oder kaputt: Besitz nicht pruefbar, Exit 2
+        print("FEHLER: out\\mtga_collection.json fehlt oder ist kaputt, Besitz nicht geprueft (Sammlung lesen)")
+        by, rc = {}, 2
     if db is None:
         print(f"FEHLER: out\\karten_{fmt}.json fehlt, nur Besitz-Pruefung (kartendb.py ausfuehren)")
         rc = 2
@@ -307,11 +332,13 @@ def einzel(name):
     budget = []
     if db:
         print("Zu craften:", ", ".join(f"{r} {tot[r]}" for r in RAR))
-        budget = over(tot)[0]
+        budget, w = over(tot)
+        if w is None:  # wildcards.json fehlt oder kaputt: Daten fehlen, Exit 2
+            rc = 2
     for e in errs + budget:
         print("FEHLER:", e)
     log(f"{name} {fmt} craft={tot} fehler={len(errs) + len(budget)}")
-    # 1 = Regelfehler (Anzahl, Kopien, Legalitaet), 3 = nur Wildcard-Budget ueberschritten
+    # 1 = Regelfehler (Anzahl, Kopien, Legalitaet), 2 = Daten fehlen, 3 = nur Wildcard-Budget ueberschritten
     return rc or (1 if errs else 3 if budget else 0)
 
 

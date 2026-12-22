@@ -71,7 +71,7 @@ def objekte(text: str):
             return
         try:
             obj, ende = dec.raw_decode(text, i)
-        except ValueError:
+        except (ValueError, RecursionError):  # zu tief verschachtelte Zeile: Stelle ueberspringen
             i += 1
             continue
         k = bisect.bisect_right(pos, i) - 1

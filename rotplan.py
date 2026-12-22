@@ -104,9 +104,9 @@ def _deck(did, pfad, db, rot, modus, eigen, kaufbar, namen):
         # nur Standard-Decks; fehlende Karten werden nicht als rotierend gewertet, nur gemeldet
         if fmt != "Standard" or not karten:
             return None
-        karten = [c for c in karten if c in db]
-    elif unbekannt:  # kein Standard-Deck: rotiert nichts (wie seite_bauen)
+    elif fmt != "Standard":  # kein Standard-Deck: rotiert nichts (wie seite_bauen)
         return None
+    karten = [c for c in karten if c in db]  # unbekannte Karten rotieren nicht, werden nur gemeldet
     alle = budget.zaehlen(main, side)
     rotk = sorted(c for c in set(karten) if rotierend(db[c].get("sets"), rot))
     farben = budget.deckfarben(set(alle), db)
@@ -131,7 +131,7 @@ def _deck(did, pfad, db, rot, modus, eigen, kaufbar, namen):
             "de": f"{len(unbekannt)} Karten nicht in den Standard-Daten, nicht geprüft.",
             "en": f"{len(unbekannt)} cards not in the Standard data, not checked.",
         }
-        if modus == "papier" and unbekannt
+        if unbekannt
         else None
     )
     out = {

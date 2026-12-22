@@ -93,7 +93,7 @@ def statisch(pfad: str):
 
 
 def _gegner_ok(g) -> bool:
-    return g is None or g in {a["id"] for a in meta.archetypen()}
+    return g is None or (isinstance(g, str) and g in {a["id"] for a in meta.archetypen()})
 
 
 # ---------- GET ----------
@@ -146,8 +146,11 @@ def g_matches(q):
     try:
         return 200, matches.offen()
     except ValueError:  # kaputte Datei: melden, nichts ueberschreiben
-        de, en = "Offene Matches beschädigt", "Open matches file damaged"
-        return _fehler(503, f"{de} (ergebnisse_offen.json).", f"{en} (ergebnisse_offen.json).")
+        return _fehler(
+            503,
+            "Ergebnisdatei beschädigt (ergebnisse.json oder ergebnisse_offen.json).",
+            "Results file damaged (ergebnisse.json or ergebnisse_offen.json).",
+        )
 
 
 DECK_MODUS = ("Deck oder Modus ungültig.", "Invalid deck or mode.")

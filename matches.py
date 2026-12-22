@@ -214,10 +214,11 @@ def _meta_karten() -> dict:
 
 
 def _deck_wahl(eigen: dict, decks: dict) -> tuple[str | None, float]:
-    """Beste Ueberlappung SUMME min(n)/60 gegen decks\\*.txt."""
+    """Beste Ueberlappung SUMME min(n)/max(60, Groesse des gespielten Decks) gegen decks\\*.txt."""
+    nenner = max(60, sum(eigen.values()))  # Brawl hat 100 Karten, 60er-Decks bleiben bei 60
     best, score = None, 0.0
     for did, main in decks.items():
-        s = sum(min(n, eigen.get(k, 0)) for k, n in main.items()) / 60
+        s = sum(min(n, eigen.get(k, 0)) for k, n in main.items()) / nenner
         if s > score:
             best, score = did, s
     return best, round(score, 3)
@@ -285,6 +286,17 @@ def _eintrag(datum: str, erg: str, g: str, m: str, sp: str, ev: str) -> list:
     return [datum, erg, extra]
 
 
+def _zugeordnet(alle: dict) -> set:
+    """Match-Ids (m), die schon als Log-Eintrag in einem Deck stehen."""
+    return {x[2]["m"] for v in alle.values() for x in v if len(x) > 2 and isinstance(x[2], dict) and "m" in x[2]}
+
+
+def _offen_ohne_zugeordnete(daten: dict, alle: dict) -> list:
+    """Offene Matches ohne die, die schon in einem Deck stehen (Absturz zwischen den zwei Schreibvorgaengen)."""
+    schon = _zugeordnet(alle)
+    return [x for x in daten.get("offen", []) if x.get("m") not in schon]
+
+
 def _verarbeiten(liste: list) -> dict:
     import ergebnisse
 
@@ -293,10 +305,9 @@ def _verarbeiten(liste: list) -> dict:
         decks, metas = _decks(), _meta_karten()  # im Lock: Umbenennen kann Deckdateien gerade verschieben
         off = ergebnisse.offen_lesen_roh()
         alle = ergebnisse.lesen_roh()
+        off["offen"] = _offen_ohne_zugeordnete(off, alle)
         gesehen = list(off.get("gesehen", []))
-        bekannt = set(gesehen) | {
-            x[2]["m"] for v in alle.values() for x in v if len(x) > 2 and isinstance(x[2], dict) and "m" in x[2]
-        }
+        bekannt = set(gesehen) | _zugeordnet(alle)
         for x in liste:
             if x["m"] in bekannt:
                 continue
@@ -410,9 +421,10 @@ def offen() -> dict:
 
     with ergebnisse.LOCK:
         daten = ergebnisse.offen_lesen_roh()
+        alle = ergebnisse.lesen_roh()
     p = ergebnisse.OFFEN
     stand = time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime)) if p.exists() else None
-    return {"offen": daten.get("offen", []), "stand": stand}
+    return {"offen": _offen_ohne_zugeordnete(daten, alle), "stand": stand}
 
 
 def zuordnen(m: str, deck: str | None, gegner: str | None) -> bool:
@@ -432,6 +444,8 @@ def zuordnen(m: str, deck: str | None, gegner: str | None) -> bool:
         if deck is not None:
             g = gegner if gegner in ids else e.get("g_vorschlag") or "?"
             alle = ergebnisse.lesen_roh()
+            if m in _zugeordnet(alle):  # schon in einem Deck (Absturz davor): nicht noch einmal zaehlen
+                return False
             alle.setdefault(deck, []).append(_eintrag(e["datum"], e["erg"], g, m, e.get("sp", ""), e.get("ev", "")))
             ergebnisse.schreiben_roh(alle)
         ergebnisse.offen_schreiben_roh(off)

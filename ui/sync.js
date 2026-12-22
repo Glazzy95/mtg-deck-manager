@@ -245,6 +245,7 @@
     ergebnis = null, // Antwort des Imports
     fertig = null; // resolve() fuer DM.syncItem.run
   const wahl = new Set();
+  let fremdNeu = false; // Schalter "Decks anderer Spieler" geändert: Seite beim Schließen neu laden / reload on close
 
   const meldung = (j) => (j && j.fehler && DM.t(j.fehler)) || "HTTP " + ((j && j._http) || "?");
   const zeigen = (el, an) => {
@@ -415,6 +416,7 @@
     } catch {
       /* ohne Speicher gilt die Wahl nur fuer diesen Dialog */
     }
+    fremdNeu = true; // Deckliste und Namen lesen den Schalter nur beim Laden / list reads the switch only on load
     if (!fremdIn.checked) daten.forEach((d) => d.fremd && wahl.delete(d.key)); // ausgeblendete nie mitholen
     zeichnen();
     zaehlen();
@@ -430,7 +432,7 @@
     if (busy) e.preventDefault(); // während des Holens nicht schließen
   });
   dlg.addEventListener("close", () => {
-    if (ergebnis) {
+    if (ergebnis || fremdNeu) {
       location.reload(); // neue Decks kommen aus der neu gebauten Seite
       return;
     }

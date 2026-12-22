@@ -122,6 +122,32 @@ class T(unittest.TestCase):
         finally:
             ps.DECKS = alt
 
+    def test_einkauf_a_alias(self):
+        """'A-X' im Deck zaehlt wie 'X' im Besitz (wie deckbau); der Preis kommt trotzdem."""
+        d = TMP / "decks"
+        d.mkdir()
+        (d / "a.txt").write_text("Deck\n4 A-Opt\n", encoding="utf-8")
+        alt = ps.DECKS
+        ps.DECKS = d
+        try:
+            ps.setzen({"Opt": 4})
+            self.assertEqual(ps.einkauf(None, None)["zeilen"], [])
+            ps.setzen({"Opt": 1})
+            r = ps.einkauf(None, None)
+            self.assertEqual([(z["name"], z["n"], z["eur"]) for z in r["zeilen"]], [("Opt", 3, 0.5)])
+        finally:
+            ps.DECKS = alt
+
+    def test_fremde_werte_bleiben_erhalten(self):
+        """Eintraege ohne ganze Zahl (Handbearbeitung) bleiben beim Schreiben stehen, zaehlen aber nicht."""
+        ps.DATEI.write_text(json.dumps({"karten": {"Island": "4", "Swamp": 1}}), encoding="utf-8")
+        ps.plus({"Forest": 1})
+        roh = json.loads(ps.DATEI.read_text(encoding="utf-8"))["karten"]
+        self.assertEqual(roh, {"Island": "4", "Forest": 1, "Swamp": 1})
+        self.assertEqual(ps.lesen()["karten"], {"Forest": 1, "Swamp": 1})
+        ps.setzen({"Island": 0})  # explizite 0 entfernt auch den Handeintrag
+        self.assertNotIn("Island", json.loads(ps.DATEI.read_text(encoding="utf-8"))["karten"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,7 @@ Aufruf / usage: python -I decknamen.py   (Selbsttest)
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,6 +42,8 @@ FORMATE = ("Standard", "Alchemy", "Explorer", "Historic", "Timeless", "Pioneer",
 STRATEGIEN = ["Aggro", "Tempo", "Midrange", "Control", "Combo", "Ramp"]
 THEMA_MAX = 30
 UML = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
+# lateinische Buchstaben, die NFKD nicht zerlegt (Æther) / Latin letters without a decomposition
+LATEIN = str.maketrans({"æ": "ae", "Æ": "Ae", "œ": "oe", "Œ": "Oe", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L"})
 
 STUFEN = {
     "B": {
@@ -160,9 +163,15 @@ def _farbname_von(wert) -> str:
     return FARBNAMEN[_sortiert(wert)] if re.fullmatch(r"[WUBRGCwubrgc]{0,6}", wert) else ""
 
 
+def latein(text) -> str:
+    """Umlaute wie bisher (ä -> ae), dann Akzente weg (é -> e). NFC zuerst: NFD-Eingaben geben dieselbe ID."""
+    t = unicodedata.normalize("NFC", str(text or "")).translate(UML).translate(LATEIN)
+    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+
+
 def _bereinigen(text: str) -> str:
-    """A3: Leerzeichen -> '-', Umlaute umschreiben, nur A-Z, 0-9 und '-'."""
-    t = re.sub(r"[\s_]+", "-", str(text or "").translate(UML))
+    """A3: Leerzeichen -> '-', Umlaute umschreiben, Akzente weg, nur A-Z, 0-9 und '-'."""
+    t = re.sub(r"[\s_]+", "-", latein(text))
     return re.sub(r"-{2,}", "-", re.sub(r"[^A-Za-z0-9-]", "", t)).strip("-")
 
 
@@ -194,6 +203,10 @@ FEHLER = {
     ),
     "lang": ("Name zu lang (höchstens 60 Zeichen).", "Name too long (at most 60 characters)."),
     "ungueltig": ("Ungültiger Name.", "Invalid name."),
+    "schrift": (
+        "Thema: bitte nur lateinische Buchstaben (kein Kyrillisch, Japanisch usw.).",
+        "Theme: Latin letters only (no Cyrillic, Japanese etc.).",
+    ),
 }
 
 
@@ -214,6 +227,8 @@ def bauen(fmt: str, farben, thema: str, strategie: str, budget: bool, stufe=None
     th = _bereinigen(roh)
     if not isinstance(thema, (str, type(None))) or "@" in roh or ZIFFERN_RE.search(roh) or len(th) > THEMA_MAX:
         f.append("thema")
+    if any(ord(c) > 127 and c.isalnum() for c in latein(roh)):  # fielen sonst still weg; Satzzeichen (–, ’) duerfen
+        f.append("schrift")
     strat = next((s for s in STRATEGIEN if isinstance(strategie, str) and s.lower() == strategie.lower()), "")
     if not strat:
         f.append("strategie")

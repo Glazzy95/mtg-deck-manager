@@ -47,6 +47,22 @@ class T(unittest.TestCase):
     def test_leer(self):
         self.assertIsNone(self.suche(bytes(100_000)))
 
+    def test_speicherfehler_ueberspringt_bereich(self):
+        """MemoryError beim Lesen eines grossen Bereichs: er wird uebersprungen, die Suche laeuft in den anderen weiter."""
+        speicher = bytes(200_000) + liste(5000) + bytes(200_000)
+
+        def lesen(_h, addr, _size):
+            if addr == 0:
+                raise MemoryError
+            return speicher
+
+        with (
+            mock.patch.object(memscan, "find_pid", os.getpid),
+            mock.patch.object(memscan, "_regions", lambda _h: [(0, 3 << 30), (1 << 32, len(speicher))]),
+            mock.patch.object(memscan, "_read", lesen),
+        ):
+            self.assertEqual(len(memscan.scan(ANKER, BEKANNT)), 5000)
+
     def test_arena_zu(self):
         """tasklist meldet auf deutschem Windows "ausgeführt" in OEM-Kodierung: kein Absturz, sondern None."""
         echt = subprocess.run
@@ -55,6 +71,16 @@ class T(unittest.TestCase):
             memscan.subprocess, "run", lambda _c, **k: echt([sys.executable, "-c", "import sys;" + text], check=False, **k)
         ):
             self.assertIsNone(memscan.find_pid())
+
+    def test_arena_gefunden(self):
+        """Positiv: tasklist-Zeile mit PID wird gefunden, auch nach einer Meldung mit fremdem OEM-Byte."""
+        echt = subprocess.run
+        roh = b'INFORMATION: ausgef\x81hrt\r\n"MTGA.exe","12345","Konsole","1","500.000 K"\r\n'
+        code = f"import sys; sys.stdout.buffer.write({roh!r})"
+        with mock.patch.object(
+            memscan.subprocess, "run", lambda _c, **k: echt([sys.executable, "-c", code], check=False, **k)
+        ):
+            self.assertEqual(memscan.find_pid(), 12345)
 
 
 if __name__ == "__main__":

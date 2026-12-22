@@ -223,7 +223,8 @@
         edit = false,
         timer = 0,
         gespeichert = "",
-        lauf = 0;
+        lauf = 0,
+        entwurf = false; // ungespeicherter Text im Feld bleibt beim Bearbeiten / unsaved text stays on re-edit
       const anzeige = h("div", { class: "nz-t", "data-leer": l.leer });
       const area = h("textarea", { class: "fld nz-a", maxlength: MAX, "aria-label": l.label });
       const zaehl = h("span", { class: "hint" });
@@ -250,6 +251,7 @@
         }
         gespeichert = t;
         text = t;
+        if (area.value === t) entwurf = false;
         anzeige.textContent = t;
         stat.textContent = l.ok;
       }
@@ -264,11 +266,12 @@
       function umschalten() {
         if (edit && area.value !== gespeichert) speichern();
         edit = !edit;
-        if (edit) area.value = text;
+        if (edit && !entwurf) area.value = text;
         zeichne();
         if (edit) area.focus();
       }
       area.addEventListener("input", function () {
+        entwurf = true;
         zaehl.textContent = area.value.length + "/" + MAX;
         stat.textContent = "";
         clearTimeout(timer);

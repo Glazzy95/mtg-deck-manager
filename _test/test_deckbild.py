@@ -83,6 +83,17 @@ class T(unittest.TestCase):
         self.assertEqual(self.hole(), (200, deckbild.LEER))
         self.assertFalse((self.t / "out" / "bilder").exists())
 
+    def test_gesperrte_deckbilder_nicht_ueberschreiben(self):
+        """Gesperrte deckbilder.json: kein Scryfall-Aufruf, Datei bleibt. Kaputte Datei: neu aufbauen."""
+        (self.t / "out").mkdir()
+        liste = self.t / "out" / "deckbilder.json"
+        liste.write_text("{kaputt", encoding="utf-8")
+        with mock.patch.object(deckbild.preise.atomar, "lesen", side_effect=PermissionError):
+            self.assertEqual(self.hole(), (200, deckbild.LEER))
+        self.http.assert_not_called()
+        self.assertEqual(liste.read_text(encoding="utf-8"), "{kaputt")
+        self.assertEqual(self.hole()[1]["karte"], "Alpha")
+
 
 if __name__ == "__main__":
     unittest.main()

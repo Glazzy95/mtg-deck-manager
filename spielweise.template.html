@@ -1316,7 +1316,7 @@ if(APP){
     $("eText").value=d?(d.quelle||"").split("\n").filter(z=>!/^\s*#\s*Format:/i.test(z)).join("\n").trim():"";EDI.base=$("eText").value;
     $("eOut").innerHTML="";$("eStat").textContent="";$("eHw").textContent="";edEmit("open")};
   const edDirty=()=>$("eText").value!==EDI.base||$("eName").dataset.touched==="1";
-  $("eNew").onclick=()=>{eReset(null);$("eText").focus()};
+  $("eNew").onclick=()=>{if(edDirty()&&!confirm(L[lang].zuFrage))return;eReset(null);$("eText").focus()};
   // Speichern: bei geaendertem Namen erst unter der alten ID (ueberschreiben), dann ein Paar umbenennen
   $("eSave").onclick=async()=>{const t=T[lang],l=L[lang],nm=$("eName"),alt=EDI.offen,neu=nm.dataset.id||"",name=alt||neu,nr=EDI.nr,text=$("eText").value;
     if(!name||!$("eText").value.trim()){$("eStat").textContent=t.eNeed;return}

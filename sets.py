@@ -114,8 +114,10 @@ def rechnen(db: dict, besitz: dict, bedarf: dict, regeln: dict, standard: set, n
                 "mythic": sl["rare"] * pm,
             }[rar]
             if rar in ("rare", "mythic"):  # Duplikatschutz: Treffer ist immer ein fehlender Titel
+                # brauch nur ueber neue Titel (besitz < cap), sonst waere brauch/neu > 1
+                brauch_neu = sum(1 for t in ts if besitz.get(t, 0) < min(bedarf.get(t, 0), cap))
                 ev_neu += gew * (1 if neu > 0 else 0)
-                ev_deck += gew * (brauch / neu if neu else 0)
+                ev_deck += gew * (brauch_neu / neu if neu else 0)
             else:
                 ev_neu += gew * neu / len(ts)
                 ev_deck += gew * brauch / len(ts)

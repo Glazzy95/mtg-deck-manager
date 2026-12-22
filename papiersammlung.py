@@ -77,14 +77,17 @@ class Unlesbar(OSError):
     }
 
 
-def _bestand() -> dict:
+def _bestand() -> tuple[dict, dict]:
     """Karten als Grundlage zum Schreiben: genau einmal lesen. Fehlt = leer, sonst Unlesbar (nie ueberschreiben)."""
     try:
-        return _sauber(_roh()["karten"])
+        roh = _roh()["karten"]
     except FileNotFoundError:
-        return {}
+        return {}, {}
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise Unlesbar("unlesbar") from e
+    # Eintraege, die _sauber nicht zaehlt (z. B. "4" statt 4): beim Schreiben unveraendert lassen
+    fremd = {n: v for n, v in roh.items() if not (isinstance(v, int) and not isinstance(v, bool))}
+    return _sauber(roh), fremd
 
 
 def _schreiben(karten: dict) -> dict:
@@ -97,20 +100,22 @@ def _schreiben(karten: dict) -> dict:
 def setzen(neu: dict) -> dict:
     """Ersetzt Mengen {name: n}; n 0 entfernt. Liefert lesen()."""
     with _lock:
-        k = _bestand()
+        k, fremd = _bestand()
         for name, v in neu.items():
             k[name] = _n(v)
-        _schreiben({n: m for n, m in k.items() if m})
+            fremd.pop(name, None)
+        _schreiben({**fremd, **{n: m for n, m in k.items() if m}})
     return lesen()
 
 
 def plus(neu: dict) -> dict:
     """Addiert Mengen {name: n} (Summe hoechstens 999). Liefert lesen()."""
     with _lock:
-        k = _bestand()
+        k, fremd = _bestand()
         for name, v in neu.items():
             k[name] = _n(k.get(name, 0) + _n(v))
-        _schreiben({n: m for n, m in k.items() if m})
+            fremd.pop(name, None)
+        _schreiben({**fremd, **{n: m for n, m in k.items() if m}})
     return lesen()
 
 
@@ -152,10 +157,13 @@ def einkauf(ids: list[str] | None, budget: float | None) -> dict:
             _, main, side, _ = deckbau.parse(str(DECKS / f"{did}.txt"))
         except (OSError, ValueError):
             continue
+        je: dict[str, int] = {}
         for name in {*main, *side}:
-            n = main.get(name, 0) + side.get(name, 0)
-            if not papierregeln.ist_basic(name):
-                bedarf[name] = max(bedarf.get(name, 0), n)
+            ziel = name.removeprefix("A-")  # "A-X" und "X" zaehlen gleich (wie deckbau.check_brawl)
+            je[ziel] = je.get(ziel, 0) + main.get(name, 0) + side.get(name, 0)
+        for ziel, n in je.items():
+            if not papierregeln.ist_basic(ziel):
+                bedarf[ziel] = max(bedarf.get(ziel, 0), n)
     have = vorn(lesen()["karten"])
     pk = preise.lesen()["karten"]
     zeilen = []
@@ -163,7 +171,7 @@ def einkauf(ids: list[str] | None, budget: float | None) -> dict:
         fehlt = n - anzahl(have, name)
         if fehlt <= 0:
             continue
-        e = (pk.get(name) or pk.get(_vorn(name)) or {}).get("eur")
+        e = (pk.get(name) or pk.get("A-" + name) or pk.get(_vorn(name)) or {}).get("eur")
         e = e if isinstance(e, int | float) and not isinstance(e, bool) else None
         zeilen.append({"name": name, "n": fehlt, "eur": e, "summe": None if e is None else round(fehlt * e, 2)})
     zeilen.sort(key=lambda z: (z["eur"] is None, z["eur"] or 0, z["name"]))

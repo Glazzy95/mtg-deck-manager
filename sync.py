@@ -47,6 +47,18 @@ def _ssh_befehl(pc: dict, skript: str) -> str:
     return f"cd /d {pc['ordner']} && {pc['python']} -I {skript}"  # Werte von pcs geprueft, ohne Leerzeichen
 
 
+def _sammlung_gueltig(p: str) -> bool:
+    """Gelieferte mtga_collection.json: Objekt mit Liste "cards" aus Eintraegen mit name (Text) und count (ganze Zahl)."""
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(d, dict) and isinstance(d.get("cards"), list) and all(
+        isinstance(c, dict) and isinstance(c.get("name"), str) and type(c.get("count")) is int for c in d["cards"]
+    )
+
+
 def sammlung(quelle: str) -> tuple:
     """Sammlung vom PC quelle holen; jeder PC liest mit seiner eigenen Arena-Installation. Neuester Sync gewinnt."""
     pc, lokal = pc_wahl(quelle)
@@ -69,6 +81,11 @@ def sammlung(quelle: str) -> tuple:
     os.makedirs(tmp, exist_ok=True)
     rc2, out2 = A.run(["scp", "-q", *SSH_OPT, *src, tmp], 120)
     if rc2 == 0:
+        if not _sammlung_gueltig(os.path.join(tmp, "mtga_collection.json")):
+            return False, (
+                f"Sammlung von {pc['name']} unlesbar oder falsches Format, alte Sammlung bleibt. / "
+                f"Collection from {pc['name']} unreadable or wrong format, old collection kept."
+            )
         fehler = pcs.ersetzen(
             os.path.join(A.HERE, "out"), [os.path.join(tmp, f"mtga_collection.{e}") for e in SAMMLUNG]
         )

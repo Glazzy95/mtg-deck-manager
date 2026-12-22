@@ -23,7 +23,7 @@ import time
 import traceback
 import urllib.parse
 
-VERSION = "1.22.1"  # 1.22.1: Fehler aus dem Audit (Datenverlust, Editor, Sammlung auslesen). 1.22.0: Deckbilder von Scryfall mit Kuenstlername. 1.21.0: Forge ohne eigene Skripte (Deckordner aus Forge-Profil oder APPDATA, Java 17+ aus JAVA_HOME/PATH). 1.20.0: Format Brawl (100 Karten, Kommandeur, Forge-.dck mit [Commander]). 1.19.0: Forge-Integration (Nach Forge als .dck, KI-Testspiele gegen Meta-Decks per forge sim). 1.18.0: Naechste beste Wildcard (Planen), Starthand-Simulation (1000 Haende), Papier-Einkaufsliste, Mehr-Menue am Handy, ruhige Preise, Farbband statt Standardbild. 1.17.0: Fable-Pruefung: Deck-Vergleich (null, gemischte Formate), Papier-Farben/Legalitaet bei fehlenden Daten, Matches einzeln aendern/loeschen, Handy-Kopf, Stale-Warnung, Fusszeile je Modus, tests.ps1 baut nicht mehr in spielweise.html. 1.16.0: Frontend schlank (Aktionsleiste, Unterreiter, Planen-Menue), Backend schlank (sync.py), Warteschlange 64. 1.15.0: Spielweise per Claude-Agent (Knopf). 1.14.0: Legal machen, Deck-IDs ohne Format. 1.13.1: Audit-Fixes (Explorer allowedTitleIds, leere Decks, Sync-Sperre, Papierkorb). 1.13.0: Decks anderer Spieler (Arena-Vorlagen) ein-/ausblenden. 1.12.0: Decks aus Arena holen. 1.11.0: Neues Deck in zwei Schritten, Deck loeschen mit Papierkorb. 1.10.0: Sync von mehreren PCs (pcs.json), Arena-Installation je PC per Registry/Steam. 1.9.3: Deck erzeugen, Frontend-Mix. 1.9.2: Mana-Rechner, Auswertung, Deck-Vergleich; Alchemy-Filter. 1.9.1: auf go holt die Quelle "go" die Sammlung lokal statt per ssh; Edge-Suche auch unter EdgeCore
+VERSION = "1.23.0"  # 1.23.0: Korrekturen von FredApps (GitHub-PRs 17 bis 24: Brawl-Zuordnung, Editor/Notizen, Scryfall-Abbruch, Log-Einlesen, Sync). 1.22.1: Fehler aus dem Audit (Datenverlust, Editor, Sammlung auslesen). 1.22.0: Deckbilder von Scryfall mit Kuenstlername. 1.21.0: Forge ohne eigene Skripte (Deckordner aus Forge-Profil oder APPDATA, Java 17+ aus JAVA_HOME/PATH). 1.20.0: Format Brawl (100 Karten, Kommandeur, Forge-.dck mit [Commander]). 1.19.0: Forge-Integration (Nach Forge als .dck, KI-Testspiele gegen Meta-Decks per forge sim). 1.18.0: Naechste beste Wildcard (Planen), Starthand-Simulation (1000 Haende), Papier-Einkaufsliste, Mehr-Menue am Handy, ruhige Preise, Farbband statt Standardbild. 1.17.0: Fable-Pruefung: Deck-Vergleich (null, gemischte Formate), Papier-Farben/Legalitaet bei fehlenden Daten, Matches einzeln aendern/loeschen, Handy-Kopf, Stale-Warnung, Fusszeile je Modus, tests.ps1 baut nicht mehr in spielweise.html. 1.16.0: Frontend schlank (Aktionsleiste, Unterreiter, Planen-Menue), Backend schlank (sync.py), Warteschlange 64. 1.15.0: Spielweise per Claude-Agent (Knopf). 1.14.0: Legal machen, Deck-IDs ohne Format. 1.13.1: Audit-Fixes (Explorer allowedTitleIds, leere Decks, Sync-Sperre, Papierkorb). 1.13.0: Decks anderer Spieler (Arena-Vorlagen) ein-/ausblenden. 1.12.0: Decks aus Arena holen. 1.11.0: Neues Deck in zwei Schritten, Deck loeschen mit Papierkorb. 1.10.0: Sync von mehreren PCs (pcs.json), Arena-Installation je PC per Registry/Steam. 1.9.3: Deck erzeugen, Frontend-Mix. 1.9.2: Mana-Rechner, Auswertung, Deck-Vergleich; Alchemy-Filter. 1.9.1: auf go holt die Quelle "go" die Sammlung lokal statt per ssh; Edge-Suche auch unter EdgeCore
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 47846
 # Bilder/Konfiguration aus assets\ (assets.js); nur einfache Namen, keine "..", feste Dateitypen
@@ -181,8 +181,12 @@ def deck_speichern(daten):
         return ok and ok2, teile + [list(x) for x in t2], did
     did = deck_id(daten.get("name", ""))
     fmt, roh = daten.get("format"), daten.get("text", "")
+    if not did and papierdecks.name_schrift(daten.get("name")):
+        return False, [["Deck", False, papierdecks.NAME_SCHRIFT]], None
     if not did or fmt not in FORMATE or not isinstance(roh, str) or not roh.strip():
         return False, [["Deck", False, "Name, Format und Liste nötig."]], None
+    if deckbau.menge_zu_gross(roh.splitlines()):
+        return False, [["Deck", False, deckbau.MENGE_ZU_GROSS]], None
     if not deckbau.parse_lines(roh.splitlines())[1]:  # nur "Deck" ohne Karten machte jeden Sync rot
         return False, [["Deck", False, "Keine Karten im Deck. / No cards in the deck."]], None
     ziel = os.path.join(HERE, "decks", did + ".txt")
@@ -192,10 +196,7 @@ def deck_speichern(daten):
         return False, [["Deck", False, f"Ein Deck „{did}“ gibt es schon. Anderen Namen wählen."]], None
     verlauf.sichern(did)  # alte Fassung merken, bevor sie ueberschrieben wird
     zeilen = [z for z in roh.splitlines() if not re.match(r"\s*#\s*Format:", z, re.I)]
-    tmp = ziel + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(f"# Format: {fmt}\n" + "\n".join(zeilen).strip() + "\n")
-    os.replace(tmp, ziel)
+    atomar.schreiben(ziel, f"# Format: {fmt}\n" + "\n".join(zeilen).strip() + "\n")
     log.info("deck gespeichert %s", did)
     rc, out = run(PY + ["deckbau.py", did])
     # 0 = ok, 3 = nur Wildcards reichen nicht (gespeichert, Seite zeigt Bedarf); 1/2 = Regelfehler/Daten fehlen

@@ -1,9 +1,11 @@
 """v1.0.0 Test papierdecks.py in Wegwerf-Ordnern (Speichern, Kopieren, Regelfehler, Verlauf): python -I _test\test_papierdecks.py"""
 
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER.parent))
@@ -85,6 +87,38 @@ class PD(unittest.TestCase):
         c, r = pd.kopieren("k1")
         self.assertEqual((c, r["id"]), (409, "k1"))
         self.assertEqual(pd.kopieren("nichtda")[0], 404)
+
+    def test_name_und_menge(self):
+        """Name als None, Zahl, Liste oder fremde Schrift, Anzahl mit 5000 Stellen: nie eine Datei."""
+        for n in (None, 5, ["x"]):
+            self.assertEqual(pd.deck_id(n), "", n)
+            self.assertIsNone(pd.speichern({"name": n, "format": "Modern", "text": "4 Opt"})[2], n)
+        self.assertFalse((pd.ORDNER / "None.txt").exists() or (pd.ORDNER / "5.txt").exists())
+        ok, teile, did = pd.speichern({"name": "Колода", "format": "Modern", "text": "4 Opt"})
+        self.assertEqual((ok, did, teile[0][2]), (False, None, pd.NAME_SCHRIFT))
+        self.assertEqual(pd.deck_id("Колода"), "")
+        self.assertEqual((pd.deck_id("Pokémon"), pd.deck_id("Bo\u0308se"), pd.deck_id("Böse")), ("Pokemon", "Boese", "Boese"))
+        gross = "9" * 5000 + " Island\n4 Opt"
+        self.assertEqual(pd.deckbau.parse_lines(gross.splitlines())[1], {"Opt": 4})  # kein ValueError mehr
+        ok, teile, did = pd.speichern({"name": "Gross", "format": "Modern", "text": gross})
+        self.assertEqual((ok, did, teile[0][2]), (False, None, pd.deckbau.MENGE_ZU_GROSS))
+        self.assertFalse((pd.ORDNER / "Gross.txt").exists())
+
+    def test_gesperrte_datei_speichert_trotzdem(self):
+        """F-1-1: Zieldatei kurz gesperrt (Windows) -> Papier-Deck wird trotzdem geschrieben, kein .tmp-Rest."""
+        echt, n = os.replace, [0]
+
+        def gesperrt(a, b):
+            if str(b).endswith(".txt") and n[0] == 0:
+                n[0] += 1
+                raise PermissionError("gesperrt")
+            return echt(a, b)
+
+        with mock.patch("os.replace", gesperrt):
+            ok, _, did = pd.speichern({"name": "Gesperrt Papier", "format": "Modern", "text": "4 Opt"})
+        self.assertEqual((ok, did, n[0]), (True, "Gesperrt-Papier", 1))
+        self.assertTrue((pd.ORDNER / "Gesperrt-Papier.txt").read_text(encoding="utf-8").startswith("# Format: Modern\n"))
+        self.assertEqual(list(pd.ORDNER.glob("*.tmp")), [])
 
     def test_selbsttest(self):
         pd.selbsttest()

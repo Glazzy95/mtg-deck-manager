@@ -90,6 +90,7 @@
   const tx = () => TX[DM.lang()];
   let preise = null; // {name: {eur}}
   let samm = { karten: {}, wert_eur: 0, ohne_preis: 0 };
+  let sammSeq = 0; // Zähler für /api/papier/sammlung: ältere Antworten verwerfen / counter: drop older replies
   let wurzel = null;
   let suche = "";
   let zeilen = 200; // so viele eigene Karten zeichnen: Tausende Zeilen bremsen jeden Klick
@@ -125,9 +126,10 @@
 
   async function laden() {
     if (!DM.APP) return;
+    const mein = ++sammSeq;
     try {
       const s = await DM.api.get("/api/papier/sammlung");
-      if (s && s.karten) samm = s;
+      if (s && s.karten && mein === sammSeq) samm = s;
     } catch {
       /* ohne Sammlung: leer */
     }
@@ -188,12 +190,14 @@
   let ekBudget = "";
   let ekFehler = false;
   let ekMeldung = "";
+  let ekSeq = 0; // nur die letzte Anfrage zeichnet: Antworten können in anderer Reihenfolge kommen / only the last request draws
   const ekCtl = h("div");
   const ekErg = h("div", { "aria-live": "polite" });
   let ekDecksStand = "";
 
   async function ekLaden() {
     if (!DM.APP) return;
+    const mein = ++ekSeq;
     const q = [];
     if (ekSel) q.push("decks=" + [...ekSel].map(encodeURIComponent).join(","));
     const b = ekBudget.trim().replace(",", ".");
@@ -203,11 +207,13 @@
         ek = { verfuegbar: ek ? ek.verfuegbar : [], zeilen: [], summe: 0, ohne_preis: 0, abgeschnitten: 0 };
       } else {
         const j = await DM.api.get("/api/papier/einkauf" + (q.length ? "?" + q.join("&") : ""));
+        if (mein !== ekSeq) return; // veraltete Antwort / stale reply
         if (!j || !j.zeilen) throw j && j.fehler ? DM.t(j.fehler) : new Error("nein");
         ek = j;
       }
       ekFehler = false;
     } catch (f) {
+      if (mein !== ekSeq) return;
       ekFehler = typeof f === "string" ? f : true; // Servertext (z. B. Budget ungueltig) statt Sammelmeldung
     }
     ekMeldung = "";
@@ -427,10 +433,13 @@
   }
   // Preise kommen von papier.js (einmal geladen, nur im Papier-Modus)
   document.addEventListener("dm-preise", (e) => {
-    preise = e.detail && e.detail.karten ? e.detail.karten : {};
+    const neu = e.detail && e.detail.karten ? e.detail.karten : {};
+    if (neu === preise) return; // gleicher Preisstand: Eingaben behalten Fokus / same prices: keep input focus
+    preise = neu;
     zeichnen();
   });
   document.addEventListener("dm-sammlung", (e) => {
+    sammSeq++; // eine laufende Abfrage ist älter als dieser Stand / a pending fetch is older than this state
     if (e.detail && e.detail.karten) samm = e.detail;
     zeichnen();
     ekLaden(); // Besitz hat sich geaendert

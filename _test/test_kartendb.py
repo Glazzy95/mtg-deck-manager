@@ -49,6 +49,36 @@ class LeseKarten(unittest.TestCase):
         self.assertEqual([z[-2:] for z in zeilen], [("", "")])
 
 
+class Ausgaben(unittest.TestCase):
+    """F-8-3: alle Ausgaben als .tmp schreiben, dann ersetzen; eine belegte CSV laesst alle alten Dateien stehen."""
+
+    ITEMS = [{"count": 1, "name": "Sol Ring", "set": "cmm", "collector_number": "1"}]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.out = Path(self.tmp.name)
+        for n in ("json", "txt", "csv"):
+            (self.out / f"mtga_collection.{n}").write_text("alt", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_alles_neu(self):
+        self.assertEqual(mtga_export.ausgaben_schreiben(str(self.out), self.ITEMS, 1, None), "")
+        self.assertEqual(json.loads((self.out / "mtga_collection.json").read_text(encoding="utf-8"))["total"], 1)
+        self.assertIn("1 Sol Ring (CMM) 1", (self.out / "mtga_collection.txt").read_text(encoding="utf-8"))
+        self.assertTrue((self.out / "mtga_collection.csv").read_text(encoding="utf-8").startswith("Count,Name,Edition"))
+        self.assertEqual(list(self.out.glob("*.tmp")), [])
+
+    def test_belegte_csv_laesst_alte_dateien(self):
+        (self.out / "mtga_collection.csv").unlink()
+        (self.out / "mtga_collection.csv").mkdir()  # belegt: Ersetzen schlaegt fehl
+        self.assertEqual(mtga_export.ausgaben_schreiben(str(self.out), self.ITEMS, 1, None), "mtga_collection.csv")
+        self.assertEqual((self.out / "mtga_collection.json").read_text(encoding="utf-8"), "alt")
+        self.assertEqual((self.out / "mtga_collection.txt").read_text(encoding="utf-8"), "alt")
+        self.assertEqual(list(self.out.glob("*.tmp")), [])
+
+
 class Besitz(unittest.TestCase):
     def test_a_praefix(self):
         own = {"Opt": 2, "Fire": 1, "A-Fire": 3}
@@ -86,12 +116,14 @@ class Besitz(unittest.TestCase):
             )
             self.assertFalse((Path(t) / "anchors.json.tmp").exists())
 
-    def _lauf(self, argv, anker_datei, fehler=False, fake_log=False):
+    def _lauf(self, argv, anker_datei, fehler=False, fake_log=False, sperre=None):
         """mtga_export.main() mit gefaelschter DB und Speicher-Scan in einem Temp-Ordner; liest keine Player.log."""
         import types
 
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as t:
             tp = Path(t)
+            if sperre:  # belegte Ausgabedatei: ein Ordner gleichen Namens verhindert das Ersetzen
+                (tp / "out" / sperre).mkdir(parents=True)
             (tp / "anchors.json").write_text(json.dumps(anker_datei), encoding="utf-8")
             fake = types.ModuleType("memscan")
             fake.scan = lambda anchors, ids: {1: 3}
@@ -142,6 +174,23 @@ class Besitz(unittest.TestCase):
         for leer in ([], None):
             rc, csv_da, ank = self._lauf([], leer, fake_log=True)
             self.assertEqual((rc, csv_da, json.loads(ank)), (0, True, leer))
+
+    def test_gesperrt_rc_1_anker_bleibt(self):
+        """F-8-3: belegte Ausgabedatei -> Exit 1, Standard-Anker wird nicht erneuert."""
+        rc, _, ank = self._lauf([], ["Sol Ring:1"], sperre="mtga_collection.csv")
+        self.assertEqual((rc, json.loads(ank)), (1, ["Sol Ring:1"]))
+
+
+class Sammlungslog(unittest.TestCase):
+    def test_kaputter_inventarblock(self):
+        """Block mit null oder Infinity als Anzahl bricht die Suche nicht ab; der letzte gueltige Block gilt."""
+        gut = 'PlayerInventory.GetPlayerCards {"payload":{"1":2}}\n'
+        for kaputt in (
+            'PlayerInventory.GetPlayerCards {"payload":{"1":null}}\n',
+            'PlayerInventory.GetPlayerCards {"payload":{"1":Infinity}}\n',
+        ):
+            self.assertEqual(mtga_export.find_collection(gut + kaputt), {1: 2})
+            self.assertEqual(mtga_export.find_collection(kaputt + gut), {1: 2})
 
 
 def logging_close():

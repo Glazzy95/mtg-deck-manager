@@ -9,7 +9,9 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import atomar
 import deckbau
+import decknamen
 import papierdb
 import papierregeln
 import preise
@@ -21,15 +23,22 @@ HERE = Path(__file__).resolve().parent
 ORDNER = HERE / "decks" / "papier"  # Tests lenken das um
 ARENA = HERE / "decks"
 KOPIE = {"Standard": "Standard", "Explorer": "Pioneer", "Brawl": "Commander"}  # alles andere -> Modern
-UML = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
 WINDOWS_GERAET = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
 FMT_ZEILE = re.compile(r"\s*#\s*Format:", re.IGNORECASE)
+NAME_SCHRIFT = "Der Name braucht lateinische Buchstaben oder Ziffern. / The name needs Latin letters or digits."
 
 
 def deck_id(name) -> str:
-    """Dateiname aus dem Decknamen: nur A-Z, 0-9, - und _ (kein Pfad moeglich)."""
-    did = re.sub(r"[^A-Za-z0-9_-]+", "-", str(name).translate(UML)).strip("-_")[:60]
+    """Dateiname aus dem Decknamen: nur A-Z, 0-9, - und _ (kein Pfad moeglich). Kein Text: leer."""
+    if not isinstance(name, str):
+        return ""
+    did = re.sub(r"[^A-Za-z0-9_-]+", "-", decknamen.latein(name)).strip("-_")[:60]
     return "" if WINDOWS_GERAET.fullmatch(did) else did  # CON, NUL, COM1 ... sind unter Windows keine Dateinamen
+
+
+def name_schrift(name) -> bool:
+    """True, wenn der Name Zeichen ohne lateinische Entsprechung hat und deshalb keine ID ergibt."""
+    return isinstance(name, str) and not deck_id(name) and any(ord(c) > 127 for c in name)
 
 
 def _fehlerzeilen(fmt: str, text: str) -> list:
@@ -67,9 +76,7 @@ def _schreiben(did: str, fmt: str, roh: str) -> None:
     zeilen = [z for z in roh.splitlines() if not FMT_ZEILE.match(z)]
     ORDNER.mkdir(parents=True, exist_ok=True)
     ziel = ORDNER / f"{did}.txt"
-    tmp = ziel.with_name(ziel.name + ".tmp")
-    tmp.write_text(f"# Format: {fmt}\n" + "\n".join(zeilen).strip() + "\n", encoding="utf-8")
-    tmp.replace(ziel)
+    atomar.schreiben(ziel, f"# Format: {fmt}\n" + "\n".join(zeilen).strip() + "\n")
 
 
 def _nachladen(text: str) -> None:
@@ -99,8 +106,12 @@ def stand(pfad) -> str | None:
 def speichern(d: dict) -> tuple[bool, list, str | None]:
     """Papier-Deck aus dem Editor; -> (ok, teile, id). Regelfehler: ok bleibt True."""
     did, fmt, roh = deck_id(d.get("name", "")), d.get("format"), d.get("text", "")
+    if not did and name_schrift(d.get("name")):
+        return False, [["Deck", False, NAME_SCHRIFT]], None
     if not did or fmt not in papierregeln.FORMATE or not isinstance(roh, str) or not roh.strip():
         return False, [["Deck", False, "Name, Format und Liste nötig."]], None
+    if deckbau.menge_zu_gross(roh.splitlines()):
+        return False, [["Deck", False, deckbau.MENGE_ZU_GROSS]], None
     if d.get("stand") and d["stand"] != stand(ORDNER / f"{did}.txt"):
         return False, [["Deck", False, VERALTET]], None
     if (ORDNER / f"{did}.txt").exists() and d.get("ueberschreiben") is not True:

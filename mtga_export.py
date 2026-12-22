@@ -89,6 +89,7 @@ MSG = {
         "noscan": "Keine Sammlung im Speicher gefunden. Reiter Sammlung oeffnen und andere, seltenere Ankerkarten waehlen.",
         "done": "Fertig: {n} verschiedene Karten, {t} Karten gesamt. Dateien in {d}",
         "unknown": "{n} unbekannte Karten-IDs (neues Set? Arena aktualisieren).",
+        "ausgabe": "Datei nicht geschrieben, evtl. in einem anderen Programm offen: {d}",
     },
     "en": {
         "nolog": "No Arena log file found: {p}",
@@ -100,6 +101,7 @@ MSG = {
         "noscan": "No collection found in memory. Open the Collection tab and pick other, rarer anchor cards.",
         "done": "Done: {n} distinct cards, {t} cards in total. Files in {d}",
         "unknown": "{n} unknown card IDs (new set? update Arena).",
+        "ausgabe": "File not written, maybe open in another program: {d}",
     },
 }
 
@@ -118,7 +120,10 @@ def find_collection(text):
             continue
         pay = obj.get("payload", obj) if isinstance(obj, dict) else None
         if isinstance(pay, dict) and pay and all(str(k).isdigit() for k in pay):
-            last = {int(k): int(v) for k, v in pay.items()}
+            try:
+                last = {int(k): int(v) for k, v in pay.items()}
+            except (TypeError, ValueError, OverflowError):  # null, Text oder Infinity als Anzahl: Block uebergehen
+                continue
     return last
 
 
@@ -164,6 +169,38 @@ def _anker_speichern(anchors, coll):
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump(neu, f, ensure_ascii=False)
     os.replace(p + ".tmp", p)
+
+
+def ausgaben_schreiben(outdir, items, total, wild):
+    """CSV, TXT und JSON zuerst als .tmp schreiben, dann ersetzen: CSV, TXT, zuletzt JSON (die App liest die JSON).
+    -> "" oder der Dateiname, der nicht ersetzt werden konnte; dann sind alle .tmp-Reste weg."""
+    namen = ("mtga_collection.csv", "mtga_collection.txt", "mtga_collection.json")
+    tmp = {n: os.path.join(outdir, n + ".tmp") for n in namen}
+    name = namen[0]
+    try:
+        with open(tmp[name], "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Count", "Name", "Edition", "Collector Number"])
+            for r in items:
+                w.writerow([r["count"], r["name"], r["set"], r["collector_number"]])
+        name = namen[1]
+        with open(tmp[name], "w", encoding="utf-8") as f:
+            for r in items:
+                f.write(f"{r['count']} {r['name']} ({r['set'].upper()}) {r['collector_number']}\n")
+        name = namen[2]
+        with open(tmp[name], "w", encoding="utf-8") as f:
+            json.dump({"version": VERSION, "exported": datetime.datetime.now().isoformat(timespec="seconds"),
+                       "total": total, "wildcards": wild, "cards": items}, f, ensure_ascii=False, indent=1)
+        for name in namen:
+            os.replace(tmp[name], os.path.join(outdir, name))
+    except OSError:
+        for p in tmp.values():
+            try:
+                os.remove(p)
+            except OSError:
+                pass  # schon ersetzt oder nie geschrieben
+        return name
+    return ""
 
 
 def main():
@@ -259,19 +296,11 @@ def main():
             wild = find_wildcards(f.read())
     logging.info("wildcards %s", "gefunden" if wild else "nicht im Log")
 
-    ziel = os.path.join(OUTDIR, "mtga_collection.json")
-    with open(ziel + ".tmp", "w", encoding="utf-8") as f:  # atomar: nie eine halbe Sammlung
-        json.dump({"version": VERSION, "exported": datetime.datetime.now().isoformat(timespec="seconds"),
-                   "total": total, "wildcards": wild, "cards": items}, f, ensure_ascii=False, indent=1)
-    os.replace(ziel + ".tmp", ziel)
-    with open(os.path.join(OUTDIR, "mtga_collection.txt"), "w", encoding="utf-8") as f:
-        for r in items:
-            f.write(f"{r['count']} {r['name']} ({r['set'].upper()}) {r['collector_number']}\n")
-    with open(os.path.join(OUTDIR, "mtga_collection.csv"), "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["Count", "Name", "Edition", "Collector Number"])
-        for r in items:
-            w.writerow([r["count"], r["name"], r["set"], r["collector_number"]])
+    fehl = ausgaben_schreiben(OUTDIR, items, total, wild)
+    if fehl:
+        print(t["ausgabe"].format(d=fehl))
+        logging.info("ausgabe nicht geschrieben: %s", fehl)
+        return 1
 
     if std_anker:  # erst nach den Ausgaben; --anchor von der Kommandozeile ueberschreibt die Datei nie
         try:

@@ -3,15 +3,18 @@ Start: python -I _test\test_routen.py
 """
 
 import http.client
+import io
 import json
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app  # noqa: E402
+import budget  # noqa: E402
 import ergebnisse  # noqa: E402
 import routen  # noqa: E402
 import sync as sammlungsliste  # noqa: E402  Backend-Umbau: Sammlungsliste aus sammlungsliste.py
@@ -93,6 +96,30 @@ class Routen(unittest.TestCase):
                      ("/api/analyse", {"text": "4 Island", "modus": "x"}), ("/api/analyse", {})):  # fmt: skip
             self.assertEqual(self.req("POST", p, b)[0], 400, (p, b))
 
+    def test_deck_name_und_menge_400(self):
+        """Name als null, Zahl, Liste oder fremde Schrift und Anzahl mit 5000 Stellen: 400, nichts geschrieben."""
+        ordner = [Path(app.HERE) / "decks", Path(app.HERE) / "decks" / "papier"]
+
+        def stand():
+            return [sorted(p.name for p in o.glob("*")) for o in ordner]
+
+        vorher = stand()
+        for modus in ("arena", "papier"):
+            for name in (None, 5, ["x"], "Колода"):
+                code, raw = self.req("POST", "/api/deck", {"modus": modus, "name": name, "format": "Standard", "text": "4 Opt"})
+                self.assertEqual(code, 400, (modus, name, raw[:80]))
+            code, raw = self.req("POST", "/api/deck", {"modus": modus, "name": "Gross", "format": "Standard", "text": "9" * 5000 + " Island\n4 Opt"})
+            self.assertEqual(code, 400, (modus, raw[:80]))
+        self.assertEqual(stand(), vorher)
+
+    def test_gegner_kein_500(self):
+        """gegner als Liste oder Objekt: 400 statt 500 und kein 'CRASH route' im Log (vorher TypeError)."""
+        with self.assertNoLogs(app.log, level="ERROR"):
+            for b in ({"deck": "@DECK", "erg": "S", "gegner": ["x"]}, {"deck": "@DECK", "erg": "S", "gegner": {"a": 1}}):
+                self.assertEqual(self.req("POST", "/api/match", b)[0], 400, b)
+            code, _ = self.req("POST", "/api/match/zuordnen", {"m": "0123456789abcdef", "deck": None, "gegner": ["x"]})
+            self.assertEqual(code, 400)
+
     def test_speichern_waehrend_sync_409(self):
         """Laeuft ein Sync (A.lock belegt), antworten Speichern/Wildcards sofort mit 409 statt minutenlang zu warten."""
         alt = routen.WARTEN
@@ -124,8 +151,15 @@ class Routen(unittest.TestCase):
             matches.einlesen_lokal = alt
 
     def test_analyse_papier(self):
-        code, raw = self.req("POST", "/api/analyse", {"text": "4 Island", "modus": "papier", "budget_eur": 50})
-        self.assertIn(code, (200, 503), raw[:80])  # 503 nur wenn Kartenlisten fehlen
+        """budget.analyse wird ersetzt, damit kein Kartenlisten-Fixture noetig ist: 200 mit dem Ergebnis."""
+        alt = budget.analyse
+        budget.analyse = lambda *a, **k: {"gesamt": 4.0, "zeilen": []}
+        try:
+            code, raw = self.req("POST", "/api/analyse", {"text": "4 Island", "modus": "papier", "budget_eur": 50})
+        finally:
+            budget.analyse = alt
+        self.assertEqual(code, 200, raw[:80])
+        self.assertEqual(json.loads(raw), {"gesamt": 4.0, "zeilen": []})
         self.assertEqual(
             self.req("POST", "/api/analyse", {"text": "4 Island", "modus": "papier", "budget_eur": True})[0], 400
         )
@@ -197,6 +231,24 @@ class Routen(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/papier", {}, origin=None)[0], 403)
         self.assertEqual(self.req("POST", "/api/papier", {}, origin="http://evil.com")[0], 403)
         self.assertEqual(self.req("POST", "/api/nix", {})[0], 404)
+
+    def test_transport_post_host_origin(self):
+        """POST prueft Host und Origin: localhost ist erlaubt, null und leerer Host nicht."""
+        self.assertEqual(self.req("POST", "/api/papier", {}, host="evil.com")[0], 403)
+        self.assertEqual(self.req("POST", "/api/papier", {}, host="")[0], 403)
+        self.assertEqual(self.req("POST", "/api/papier", {}, origin="null")[0], 403)
+        lokal = f"localhost:{app.PORT}"
+        self.assertEqual(self.req("POST", "/api/nix", {}, host=lokal, origin=f"http://{lokal}")[0], 404)
+
+    def test_body_grenze(self):
+        """_body liest bis 64 KB; groessere Koerper zaehlen als {}, ohne sie zu lesen."""
+        roh = b'{"text":"x"}'
+
+        def lesen(n):
+            return app.H._body(types.SimpleNamespace(headers={"Content-Length": str(n)}, rfile=io.BytesIO(roh)))
+
+        self.assertEqual(lesen(len(roh)), {"text": "x"})
+        self.assertEqual(lesen(65537), {})
 
 
 class KaputteDatei(unittest.TestCase):
