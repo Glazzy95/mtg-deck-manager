@@ -295,7 +295,7 @@
       // replaceChildren schreibt null als Text: leere Schluessel-Zeilen vorher herausfiltern
       out.replaceChildren(
         ...[
-          h("p", { class: "st-nums" }, h("span", null, l.keep + " ", h("b", null, pct(j.keep))), h("span", null, l.mullAvg + " ", h("b", null, j.mulligans.toFixed(2)))),
+          h("p", { class: "st-nums" }, h("span", null, l.keep + " ", h("b", null, pct(j.keep))), h("span", null, l.mullAvg + " ", h("b", null, DM.zahl(j.mulligans)))),
           zeile(l.screw, j.screw),
           zeile(l.flood, j.flood),
           j.schluessel ? zeile(l.key + " 3", j.schluessel.zug3) : null,

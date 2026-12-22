@@ -11,6 +11,8 @@ import http.client
 import logging
 import re
 import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -30,6 +32,25 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 RANG = {"mythic": 3, "rare": 2, "uncommon": 1}
 LEER = {"bild": None, "karte": None, "kuenstler": None}
 _lock = threading.Lock()  # ein Abruf zur selben Zeit, schuetzt auch die JSON-Datei
+SPERRE = 300  # Sekunden ohne Netzversuch nach einem Netzfehler: offline wartet nicht jedes Deck auf das Zeitlimit
+_offline = {"bis": 0.0}
+
+
+class Offline(OSError):
+    """Netz war eben nicht erreichbar: kein neuer Versuch."""
+
+
+def _netz(fn, *a):
+    """fn(*a) mit Sperrzeit nach Netzfehlern; eine HTTP-Antwort (404 usw.) heisst: online."""
+    if time.monotonic() < _offline["bis"]:
+        raise Offline
+    try:
+        return fn(*a)
+    except urllib.error.HTTPError:
+        raise
+    except (OSError, http.client.HTTPException):
+        _offline["bis"] = time.monotonic() + SPERRE
+        raise
 
 
 class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
@@ -49,15 +70,16 @@ def _karte(modus: str, deck_id: str) -> tuple[str, dict] | None:
     namen = list(zahl)
     db = papierdb.lesen()["karten"]
     fehlt = [n for n in namen if not papierdb.karte(n, db)]
-    if fehlt:
-        papierdb.nachladen(fehlt)
+    if fehlt and time.monotonic() >= _offline["bis"]:
+        if papierdb.nachladen(fehlt).get("offline"):
+            _offline["bis"] = time.monotonic() + SPERRE
         db = papierdb.lesen()["karten"]
     wahl = [(n, k) for n in namen if (k := papierdb.karte(n, db)) and UUID.fullmatch(str(k.get("sid")))]
     wahl = [x for x in wahl if "Land" not in (x[1].get("typ") or "")] or wahl
     return max(wahl, key=lambda x: (RANG.get(x[1].get("selten"), 0), zahl[x[0]], x[1].get("mw") or 0), default=None)
 
 
-def _laden(url: str, ziel: Path) -> None:
+def _laden(url: str) -> bytes:
     u = urllib.parse.urlsplit(url)
     if (u.scheme, u.netloc) != ("https", HOST):
         raise ValueError("fremde Adresse")
@@ -66,10 +88,7 @@ def _laden(url: str, ziel: Path) -> None:
         daten = r.read(MAXBYTES + 1)
     if len(daten) > MAXBYTES or daten[:4] != b"RIFF" or daten[8:12] != b"WEBP":
         raise ValueError("kein WebP oder zu gross")
-    ziel.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ziel.with_suffix(".tmp")
-    tmp.write_bytes(daten)
-    tmp.replace(ziel)
+    return daten
 
 
 def holen(modus: str, deck_id: str) -> dict:
@@ -81,12 +100,14 @@ def holen(modus: str, deck_id: str) -> dict:
         ziel, liste = BILDER / f"{sid}-art.webp", BILDER.parent / "deckbilder.json"
         alle = preise._lesen_strikt(liste)  # gesperrt: OSError, nicht ueberschreiben
         if sid not in alle or not ziel.is_file():
-            c = preise._http(f"/cards/{sid}")
+            c = _netz(preise._http, f"/cards/{sid}")
             seite = c if c.get("image_uris") else (c.get("card_faces") or [{}])[0]
             kuenstler, url = seite.get("artist") or c.get("artist"), (seite.get("image_uris") or {}).get("art")
             if not kuenstler or not url or c.get("image_status") in ("missing", "placeholder"):
                 return LEER
-            _laden(url, ziel)
+            daten = _netz(_laden, url)
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            preise.atomar.schreiben(ziel, daten)
             alle[sid] = {"karte": seite.get("name") or wahl[0], "kuenstler": kuenstler}
             preise._schreiben(liste, alle)
         return {"bild": f"/bild/{ziel.name}", **alle[sid]}

@@ -24,7 +24,7 @@ import preise
 VERSION = "1.0.1"
 log = logging.getLogger("app.kartenpool")
 SEITE = 60
-SUCH_RE = re.compile(r"^[\w ,.'/-]{0,40}$")
+SUCH_RE = re.compile(r"^[\w ,.:&'/-]{0,40}$")  # ":" und "&" stehen in Kartennamen; _abfrage setzt jedes Wort in "..."
 TYPEN = {
     "Land": "land",
     "Cre": "creature",

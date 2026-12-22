@@ -112,7 +112,7 @@ class LegalMachen(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual((sum(m.values()), sum(s.values())), (60, 2))
         self.assertEqual(r["anzahl"], r["vorher"])
-        self.assertFalse(deckbau.check("D", m, s, deckbau.kartendb("Standard")), r["text"])
+        self.assertFalse(deckbau.check(m, s, deckbau.kartendb("Standard")), r["text"])
         self.assertTrue(r["text"].startswith("# Aus Arena geholt\nDeck\n"), r["text"])
         self.assertIn("4 Opt (XYZ) 7", r["text"])  # unveraenderte Karte behaelt ihren Druck
 
@@ -155,7 +155,7 @@ class LegalMachen(unittest.TestCase):
         # Dopplung bleibt ein Fehler und darf nicht ok ergeben
         r2 = legal.legal_machen("# Format: Brawl\nCommander\n1 Boss\n\nDeck\n2 Opt\n97 Island\n", "Brawl")
         self.assertFalse(r2["ok"], r2)
-        self.assertTrue(any("Singleton" in e for e in r2["fehler"]), r2)
+        self.assertTrue(any("Singleton" in e["de"] for e in r2["fehler"]), r2)
 
     def test_land_wird_land(self):
         r = legal.legal_machen(DECK, "Standard")

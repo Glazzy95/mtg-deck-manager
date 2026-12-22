@@ -115,12 +115,18 @@ def pruefen(fmt: str, main: dict, side: dict, karten: dict) -> tuple[list, dict]
         if ns > 15:
             fehler.append(_m(f"Sideboard hat {ns} Karten, höchstens 15.", f"Sideboard has {ns} cards, at most 15."))
     key = fmt.lower()
+    gleich = lambda c: _vorn(c.removeprefix("A-"))  # noqa: E731 - "A-X", "X" und "X // Y" sind eine Karte
+    zaehl: dict = {}
+    for c, n in alle.items():
+        zaehl[gleich(c)] = zaehl.get(gleich(c), 0) + n
+    gemeldet = set()
     for c in sorted(alle):
-        k, n = karten.get(c), alle[c]
+        k, n = karten.get(c), zaehl[gleich(c)]
         if not k:  # unbekannt (ohne Daten): kein Fehler, auch nicht bei der Kopiezahl
             continue
         g = grenze(fmt, c, k)
-        if n > g:
+        if n > g and gleich(c) not in gemeldet:
+            gemeldet.add(gleich(c))
             de = f"{c}: {n} Kopien, höchstens {g}." if not cmd or g > 1 else f"{c}: nur 1 Kopie erlaubt (Singleton)."
             fehler.append(
                 _m(de, f"{c}: {n} copies, at most {g}." if not cmd or g > 1 else f"{c}: only 1 copy (singleton).")

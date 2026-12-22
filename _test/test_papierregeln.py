@@ -122,6 +122,12 @@ class Regeln(unittest.TestCase):
         )
         self.assertNotIn("Rats", texte(f))  # max x darf mehrfach
 
+    def test_gleiche_karte_zwei_schreibweisen(self):
+        """Audit 16: "A-Opt" und "Opt" sowie "Fire // Ice" und "Fire" sind je eine Karte und geben einen Fehler."""
+        karten = KARTEN | {"A-Opt": k("U"), "Fire // Ice": k("R"), "Fire": k("R")}
+        f, _ = pr.pruefen("Modern", {"Swamp": 53, "Opt": 3, "A-Opt": 1, "Fire // Ice": 3}, {"Opt": 1, "Fire": 1}, karten)
+        self.assertEqual(texte(f), "A-Opt: 5 Kopien, höchstens 4.")
+
     def test_ohne_kmd_feld_wie_unbekannt(self):
         """B9: Eintrag ohne Feld kmd (z. B. aus mit_kand) ist kein Fehler, Paarpruefung entfaellt."""
         nur = {"Opt": {"ident": "U"}, "Tymna": KARTEN["Tymna"]}

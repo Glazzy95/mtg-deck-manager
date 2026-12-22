@@ -28,7 +28,6 @@ WUBRG = "WUBRG"
 INFO_FORMATE = ("Timeless", "Historic", "Explorer", "Alchemy", "Standard")
 ADD = re.compile(r"Add ([^.|]*)")
 SYMBOL = re.compile(r"\{([WUBRG])\}")
-NICHT_LEGAL = "nicht legal im Format"
 
 
 def landfarben(k):
@@ -71,11 +70,11 @@ def _waehle(k, rest, alle, farben, pool, grenze=4):
     """Bester Ersatz fuer rest Kopien der Karte k: (Name, Kopien) oder None."""
     ht, mw, fc = budget.haupttyp(k.get("typ")), budget.manawert(k.get("kosten")), set(k.get("farbe") or "")
     lf = landfarben(k) if ht == "Land" else set()
-    best = None
+    best, zahl = None, deckbau.kopien(alle, {})
     for name, ht2, mw2, f2, rang, besitz, lf2 in pool:
         if ht2 != ht:
             continue
-        frei = grenze - alle.get(name, 0)  # Brawl: Singleton
+        frei = grenze - zahl.get(deckbau.gleich(name), 0)  # Brawl: Singleton
         if frei <= 0:
             continue
         if ht == "Land":
@@ -195,7 +194,7 @@ def legal_machen(roh, fmt=None):
     for name, m in basislaender(luecke, gewicht).items():  # Hauptdeck wieder auf die alte Kartenzahl
         main2[name] = main2.get(name, 0) + m
         aufgefuellt += m
-    fehler = [e.removeprefix("Deck: ") for e in deckbau.check("Deck", main2, side2, kdb)]
+    fehler = deckbau.check(main2, side2, kdb)
     geaendert = bool(getauscht or entfernt)
     return {
         "format": fmt,
@@ -206,7 +205,7 @@ def legal_machen(roh, fmt=None):
         "anzahl": [sum(main2.values()), sum(side2.values())],
         "vorher": [sum(main.values()), sum(side.values())],
         "fehler": fehler,
-        "ok": not fehler if brawl else not any(e.endswith(NICHT_LEGAL) for e in fehler),
+        "ok": not fehler if brawl else not any(e["de"].endswith(deckbau.NICHT_LEGAL) for e in fehler),
         "geaendert": geaendert,
     }
 

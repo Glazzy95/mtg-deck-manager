@@ -214,11 +214,14 @@
   document.head.append(css);
   const q = encodeURIComponent;
 
+  let offen = null; // {k, t}: offenes Feld, t = ungespeicherter Text oder null; die Seite zeichnet den Abschnitt oft neu
+
   DM.deckSlot("notiz", {
     order: 60,
     render: async function (d, el) {
       const l = TX[DM.lang()],
-        modus = d.modus || DM.modus();
+        modus = d.modus || DM.modus(),
+        k = modus + "/" + d.id;
       let text = "",
         edit = false,
         timer = 0,
@@ -251,6 +254,7 @@
         }
         gespeichert = t;
         text = t;
+        if (offen && offen.k === k && offen.t === t) offen.t = null;
         if (area.value === t) entwurf = false;
         anzeige.textContent = t;
         stat.textContent = l.ok;
@@ -267,11 +271,13 @@
         if (edit && area.value !== gespeichert) speichern();
         edit = !edit;
         if (edit && !entwurf) area.value = text;
+        offen = edit ? { k: k, t: entwurf ? area.value : null } : null;
         zeichne();
         if (edit) area.focus();
       }
       area.addEventListener("input", function () {
         entwurf = true;
+        offen = { k: k, t: area.value };
         zaehl.textContent = area.value.length + "/" + MAX;
         stat.textContent = "";
         clearTimeout(timer);
@@ -297,6 +303,14 @@
       text = gespeichert = typeof j.text === "string" ? j.text : "";
       anzeige.textContent = text;
       bEdit.disabled = false;
+      if (offen && offen.k === k) {
+        entwurf = offen.t !== null && offen.t !== text;
+        area.value = entwurf ? offen.t : text;
+        edit = true;
+        zeichne();
+        // Neuzeichnen hat den Fokus verworfen: nur zurückholen, wenn er nirgends sonst liegt
+        if (!document.activeElement || document.activeElement === document.body) area.focus({ preventScroll: true });
+      }
     },
   });
 })();

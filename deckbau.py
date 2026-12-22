@@ -26,15 +26,26 @@ _FEHLT = object()
 _stand = {}  # fmt -> mtime der Kartendatei beim Laden
 
 
+def text_lesen(path):
+    """Text einer Deckdatei: UTF-8, sonst Windows-1252 (alter Editor). Nie Ersatzzeichen fuer Umlaute, denn der Editor
+    schreibt den gelesenen Text zurueck."""
+    with open(path, "rb") as f:
+        roh = f.read()
+    try:
+        text = roh.decode("utf-8")
+    except UnicodeDecodeError:
+        text = roh.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def parse(path):
     """-> (format, main{name:n}, side{name:n}, suffix{name:(set,nr)})"""
-    with open(path, encoding="utf-8", errors="replace") as f:  # Nicht-UTF-8-Datei: kein Abbruch
-        return parse_lines(f)
+    return parse_lines(text_lesen(path).split("\n"))
 
 
 def parse_lines(lines, fmt="Standard"):
     """Wie parse, aber aus Textzeilen (Editor, eingefügte Meta-Liste). fmt = Format ohne Kopfzeile "# Format:"."""
-    sec, main, side, suf, seen = "main", {}, {}, {}, False
+    sec, main, side, suf, seen, begleiter = "main", {}, {}, {}, False, {}
     for line in lines:
         s = line.strip()
         if s.startswith("#"):
@@ -49,8 +60,8 @@ def parse_lines(lines, fmt="Standard"):
         kopf = s.lower().rstrip(":")
         if kopf in ("deck", "sideboard", "companion", "commander"):  # Arena- und Moxfield-Export
             sec = "main" if kopf == "deck" else "side"
-            if kopf == "companion" and fmt == "Brawl":
-                sec = "aus"  # Brawl kennt keinen Begleiter: nie in die Kommandozone zaehlen
+            if kopf == "companion":  # Brawl kennt keinen Begleiter: nie in die Kommandozone zaehlen
+                sec = "aus" if fmt == "Brawl" else "begleiter"
             continue
         m = LINE.match(line)
         if not m or len(m.group(1)) > 6:  # int() ab 4301 Ziffern: ValueError (Python-Grenze), so eine Zeile zaehlt nicht
@@ -58,11 +69,13 @@ def parse_lines(lines, fmt="Standard"):
         n, name = int(m.group(1)), m.group(2)
         if sec == "aus":
             continue
-        d = main if sec == "main" else side
+        d = {"main": main, "begleiter": begleiter}.get(sec, side)
         d[name] = d.get(name, 0) + n
         seen = seen or sec == "main"
         if m.group(3):
             suf.setdefault(name, (m.group(3).upper(), m.group(4)))
+    for name, n in begleiter.items():  # Arena nennt den Begleiter im Block und noch einmal im Sideboard: eine Karte
+        side.setdefault(name, n)
     return fmt, main, side, suf
 
 
@@ -135,7 +148,25 @@ def ident_text(c, k):
     return "".join(f for f in "WUBRG" if f in s)
 
 
-def check_brawl(name, main, side, db):
+def _m(de, en):
+    return {"de": de, "en": en}
+
+
+def gleich(c):
+    """Schluessel fuer die Kopienzahl: "A-X" und "X" sowie "X // Y" und "X" sind dieselbe Karte."""
+    return c.removeprefix("A-").split(" // ")[0]
+
+
+def kopien(main, side):
+    """{gleich(Karte): Kopien} ueber Haupt- und Nebendeck."""
+    z = {}
+    for teil in (main, side):
+        for c, v in teil.items():
+            z[gleich(c)] = z.get(gleich(c), 0) + v
+    return z
+
+
+def check_brawl(main, side, db):
     """Brawl (Arena HistoricBrawl): 1 Kommandeur in side + 99 Karten, Singleton ausser Standardlaendern,
     Identitaet <= Kommandeur. Identitaet und "legendaer" kommen aus der Arena-DB (kartendb 0.6.0); fehlen sie,
     gilt die Naeherung ident() und der Kommandeur-Test prueft nur "Kreatur oder Planeswalker".
@@ -143,51 +174,60 @@ def check_brawl(name, main, side, db):
     err, kd = [], db["karten"]
     n = sum(main.values()) + sum(side.values())
     if n != 100:
-        err.append(f"{name}: {n} Karten statt genau 100 (mit Kommandeur)")
-    if sum(side.values()) != 1:
-        err.append(f"{name}: genau 1 Kommandeur noetig (Block Commander), gefunden {sum(side.values())}")
-    zaehl = {}
-    for teil in (main, side):
-        for c, v in teil.items():
-            zaehl[c.removeprefix("A-")] = zaehl.get(c.removeprefix("A-"), 0) + v
+        err.append(_m(f"{n} Karten statt genau 100 (mit Kommandeur)", f"{n} cards instead of exactly 100 (with commander)"))
+    ns = sum(side.values())
+    if ns != 1:
+        err.append(_m(f"genau 1 Kommandeur noetig (Block Commander), gefunden {ns}",
+                      f"exactly 1 commander needed (Commander block), found {ns}"))
+    zaehl, gemeldet = kopien(main, side), set()
     for c in sorted(set(main) | set(side)):
         if papierregeln.ist_basic(c):
             continue
-        grenze = max_kopien(c, db, 1)
-        if grenze is not None and zaehl[c.removeprefix("A-")] > grenze:
-            err.append(f"{name}: {c} mehrfach (Singleton)" if grenze == 1 else f"{name}: {c} mehr als {grenze} Kopien")
+        grenze, s = max_kopien(c, db, 1), gleich(c)
+        if grenze is not None and zaehl[s] > grenze and s not in gemeldet:
+            gemeldet.add(s)
+            err.append(_m(f"{c} mehrfach (Singleton)", f"{c} more than once (singleton)") if grenze == 1
+                       else _m(f"{c} mehr als {grenze} Kopien", f"{c} more than {grenze} copies"))
         if c not in kd:
-            err.append(f"{name}: {c} nicht legal im Format")
+            err.append(_m(f"{c} {NICHT_LEGAL}", f"{c} not legal in this format"))
     kmd = next(iter(side), None)
     if kmd in kd:
         typ = kd[kmd].get("typ", "")
         if "Cre" not in typ and "Planes" not in typ:
-            err.append(f"{name}: {kmd} ist keine Kreatur oder kein Planeswalker (Kommandeur)")
+            err.append(_m(f"{kmd} ist keine Kreatur oder kein Planeswalker (Kommandeur)",
+                          f"{kmd} is not a creature or planeswalker (commander)"))
         elif kd[kmd].get("legendaer") is False:
-            err.append(f"{name}: {kmd} ist nicht legendaer (Kommandeur)")
+            err.append(_m(f"{kmd} ist nicht legendaer (Kommandeur)", f"{kmd} is not legendary (commander)"))
         erlaubt = ident(kmd, kd[kmd])
         for c in sorted(main):
             if c in kd and not ident(c, kd[c]) <= erlaubt:
-                err.append(f"{name}: {c} passt nicht zur Farbidentitaet des Kommandeurs")
+                err.append(_m(f"{c} passt nicht zur Farbidentitaet des Kommandeurs",
+                              f"{c} is outside the commander's colour identity"))
     return err
 
 
-def check(name, main, side, db):
+NICHT_LEGAL = "nicht legal im Format"  # Endung des deutschen Textes; legal.py und ui\deck-aktionen.js pruefen darauf
+
+
+def check(main, side, db):
+    """Regelfehler als [{"de","en"}]."""
     if (db or {}).get("format") == "Brawl":
-        return check_brawl(name, main, side, db)
-    err = []
-    if sum(main.values()) < 60:
-        err.append(f"{name}: Hauptdeck {sum(main.values())} statt mindestens 60")
-    if sum(side.values()) > 15:
-        err.append(f"{name}: Sideboard {sum(side.values())} > 15")
+        return check_brawl(main, side, db)
+    err, nm, ns = [], sum(main.values()), sum(side.values())
+    if nm < 60:
+        err.append(_m(f"Hauptdeck {nm} statt mindestens 60", f"Main deck {nm} instead of at least 60"))
+    if ns > 15:
+        err.append(_m(f"Sideboard {ns} > 15", f"Sideboard {ns} > 15"))
+    zaehl, gemeldet = kopien(main, side), set()
     for c in sorted(set(main) | set(side)):
         if papierregeln.ist_basic(c):
             continue
-        grenze = max_kopien(c, db)
-        if grenze is not None and main.get(c, 0) + side.get(c, 0) > grenze:
-            err.append(f"{name}: {c} mehr als {grenze} Kopien")
+        grenze, s = max_kopien(c, db), gleich(c)
+        if grenze is not None and zaehl[s] > grenze and s not in gemeldet:
+            gemeldet.add(s)
+            err.append(_m(f"{c} mehr als {grenze} Kopien", f"{c} more than {grenze} copies"))
         if db is not None and c not in db["karten"]:
-            err.append(f"{name}: {c} nicht legal im Format")
+            err.append(_m(f"{c} {NICHT_LEGAL}", f"{c} not legal in this format"))
     return err
 
 
@@ -259,9 +299,17 @@ def over(tot):
     """-> (Budgetfehler, wildcards). Fehlt oder ist kaputt wildcards.json: Hinweis und None, Budget nicht geprueft."""
     try:
         w = _json(P("wildcards.json"))
-        return [f"Budget {r}: {tot[r]} > {w[r]}" for r in RAR if tot[r] > w[r]], w
+        return [_m(*[f"Budget {r}: {tot[r]} > {w[r]}"] * 2) for r in RAR if tot[r] > w[r]], w
     except (OSError, ValueError, KeyError, TypeError):
-        return ["Budget: wildcards.json fehlt oder ist kaputt, nicht geprueft"], None
+        return [_m("Budget: wildcards.json fehlt oder ist kaputt, nicht geprueft",
+                   "Budget: wildcards.json missing or damaged, not checked")], None
+
+
+def _melden(fehler, name=""):
+    """Eine Zeile je Fehler: "FEHLER: de<Tab>en"; app.deck_speichern trennt die Sprachen wieder."""
+    vor = f"{name}: " if name else ""
+    for e in fehler:
+        print(f"FEHLER: {vor}{e['de']}\t{vor}{e['en']}" if e["de"] != e["en"] else f"FEHLER: {vor}{e['de']}")
 
 
 def alle():
@@ -281,12 +329,10 @@ def alle():
     except (OSError, ValueError, KeyError, TypeError):  # Sammlung fehlt oder kaputt: Daten fehlen, Exit 2
         print("FEHLER: out\\mtga_collection.json fehlt oder ist kaputt (Sammlung lesen)")
         return 2
-    errs = []
-    for n, fmt, main, side, _ in decks:
-        errs += check(n, main, side, kartendb(fmt))
+    errs = [(n, e) for n, fmt, main, side, _ in decks for e in check(main, side, kartendb(fmt))]
     tot, _ = craft_need([(f, m, s) for _, f, m, s, _ in decks], by)
     oe, w = over(tot)
-    errs += oe
+    errs += [("", e) for e in oe]
     if w is None:  # wildcards.json fehlt oder kaputt: Budget ungeprueft, Daten fehlen (Exit 2)
         print("Zu craften:", ", ".join(f"{r} {tot[r]}" for r in RAR))
     else:
@@ -294,8 +340,8 @@ def alle():
     for n, fmt, main, side, _ in decks:
         t, _ = craft_need([(fmt, main, side)], by)
         print(f"  {n}: " + ", ".join(f"{r} {t[r]}" for r in RAR))
-    for e in errs:
-        print("FEHLER:", e)
+    for n, e in errs:
+        _melden([e], n)
     log(f"--alle decks={len(decks)} fremd={len(fremd)} craft={tot} fehler={len(errs)}")
     return 2 if w is None else (1 if errs else 0)
 
@@ -307,13 +353,15 @@ def einzel(name):
     try:
         by = collection()
     except (OSError, ValueError, KeyError, TypeError):  # Sammlung fehlt oder kaputt: Besitz nicht pruefbar, Exit 2
-        print("FEHLER: out\\mtga_collection.json fehlt oder ist kaputt, Besitz nicht geprueft (Sammlung lesen)")
+        _melden([_m("out\\mtga_collection.json fehlt oder ist kaputt, Besitz nicht geprueft (Sammlung lesen)",
+                    "out\\mtga_collection.json missing or damaged, owned cards not checked (read the collection)")])
         by, rc = {}, 2
     if db is None:
-        print(f"FEHLER: out\\karten_{fmt}.json fehlt, nur Besitz-Pruefung (kartendb.py ausfuehren)")
+        _melden([_m(f"out\\karten_{fmt}.json fehlt, nur Besitz-Pruefung (kartendb.py ausfuehren)",
+                    f"out\\karten_{fmt}.json missing, only owned cards checked (run kartendb.py)")])
         rc = 2
     else:
-        errs = check(name, main, side, db)
+        errs = check(main, side, db)
     if fmt == "Brawl":  # Arena-Import: Commander, Leerzeile, Deck
         out = ["Commander"] + arena_lines(side, by, db, suf) + ["", "Deck"] + arena_lines(main, by, db, suf)
     else:
@@ -335,11 +383,11 @@ def einzel(name):
         budget, w = over(tot)
         if w is None:  # wildcards.json fehlt oder kaputt: Daten fehlen, Exit 2
             rc = 2
-    for e in errs + budget:
-        print("FEHLER:", e)
+    _melden(errs, name)
+    _melden(budget)
     log(f"{name} {fmt} craft={tot} fehler={len(errs) + len(budget)}")
     # 1 = Regelfehler (Anzahl, Kopien, Legalitaet), 2 = Daten fehlen, 3 = nur Wildcard-Budget ueberschritten
-    return rc or (1 if errs else 3 if budget else 0)
+    return 1 if errs else rc or (3 if budget else 0)  # Regelfehler zuerst: sync meldet nur sie als kaputtes Deck
 
 
 if __name__ == "__main__":

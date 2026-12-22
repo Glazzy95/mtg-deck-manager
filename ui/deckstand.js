@@ -102,7 +102,7 @@
       t.fehlt +
       " " +
       j.fehlt +
-      (j.fehlt_eur != null ? " · " + Number(j.fehlt_eur).toFixed(2) + " EUR" : "");
+      (j.fehlt_eur != null ? " · " + DM.zahl(j.fehlt_eur) + " EUR" : "");
     el.far.textContent = t.farben + ": " + (j.farbname || "–") + (j.farben ? " (" + j.farben + ")" : "");
     const ue = Object.entries(j.zeilen || {})
       .filter(([, z]) => z.ueber)

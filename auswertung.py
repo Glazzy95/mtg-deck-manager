@@ -22,7 +22,7 @@ KEIN = {  # Anzeigename fuer die Gruppe "?" je Gruppierung (Frontend nutzt "name
 
 
 def _zeile(schluessel: str, s: int, n: int, gruppe: str = "") -> dict:
-    z = {"k": schluessel, "s": s, "n": n, "quote": round(s / n, 3) if n else 0.0}
+    z = {"k": schluessel, "s": s, "n": n, "quote": s / n if n else 0.0}  # Runden erst in der Anzeige
     if schluessel == OHNE and gruppe in KEIN:
         z["name"] = KEIN[gruppe]
     return z

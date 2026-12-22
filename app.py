@@ -9,6 +9,7 @@ Start: pythonw app.py | --ohne-fenster (nur Server, offenes Fenster bleibt)
 """
 
 import glob
+import hashlib
 import http.server
 import json
 import logging
@@ -23,7 +24,7 @@ import time
 import traceback
 import urllib.parse
 
-VERSION = "1.23.0"  # 1.23.0: Korrekturen von FredApps (GitHub-PRs 17 bis 24: Brawl-Zuordnung, Editor/Notizen, Scryfall-Abbruch, Log-Einlesen, Sync). 1.22.1: Fehler aus dem Audit (Datenverlust, Editor, Sammlung auslesen). 1.22.0: Deckbilder von Scryfall mit Kuenstlername. 1.21.0: Forge ohne eigene Skripte (Deckordner aus Forge-Profil oder APPDATA, Java 17+ aus JAVA_HOME/PATH). 1.20.0: Format Brawl (100 Karten, Kommandeur, Forge-.dck mit [Commander]). 1.19.0: Forge-Integration (Nach Forge als .dck, KI-Testspiele gegen Meta-Decks per forge sim). 1.18.0: Naechste beste Wildcard (Planen), Starthand-Simulation (1000 Haende), Papier-Einkaufsliste, Mehr-Menue am Handy, ruhige Preise, Farbband statt Standardbild. 1.17.0: Fable-Pruefung: Deck-Vergleich (null, gemischte Formate), Papier-Farben/Legalitaet bei fehlenden Daten, Matches einzeln aendern/loeschen, Handy-Kopf, Stale-Warnung, Fusszeile je Modus, tests.ps1 baut nicht mehr in spielweise.html. 1.16.0: Frontend schlank (Aktionsleiste, Unterreiter, Planen-Menue), Backend schlank (sync.py), Warteschlange 64. 1.15.0: Spielweise per Claude-Agent (Knopf). 1.14.0: Legal machen, Deck-IDs ohne Format. 1.13.1: Audit-Fixes (Explorer allowedTitleIds, leere Decks, Sync-Sperre, Papierkorb). 1.13.0: Decks anderer Spieler (Arena-Vorlagen) ein-/ausblenden. 1.12.0: Decks aus Arena holen. 1.11.0: Neues Deck in zwei Schritten, Deck loeschen mit Papierkorb. 1.10.0: Sync von mehreren PCs (pcs.json), Arena-Installation je PC per Registry/Steam. 1.9.3: Deck erzeugen, Frontend-Mix. 1.9.2: Mana-Rechner, Auswertung, Deck-Vergleich; Alchemy-Filter. 1.9.1: auf go holt die Quelle "go" die Sammlung lokal statt per ssh; Edge-Suche auch unter EdgeCore
+VERSION = "1.24.0"  # 1.24.0: Speicher-Scan in Bloecken, Offline-Sperrzeit fuer Deckbilder, Regelfehler und Meldungen DE+EN, gleiche Karte in zwei Schreibweisen einmal gezaehlt, Matches nach den Kartenlisten, Notizfeld bleibt offen. 1.23.0: Korrekturen von FredApps (GitHub-PRs 17 bis 24: Brawl-Zuordnung, Editor/Notizen, Scryfall-Abbruch, Log-Einlesen, Sync). 1.22.1: Fehler aus dem Audit (Datenverlust, Editor, Sammlung auslesen). 1.22.0: Deckbilder von Scryfall mit Kuenstlername. 1.21.0: Forge ohne eigene Skripte (Deckordner aus Forge-Profil oder APPDATA, Java 17+ aus JAVA_HOME/PATH). 1.20.0: Format Brawl (100 Karten, Kommandeur, Forge-.dck mit [Commander]). 1.19.0: Forge-Integration (Nach Forge als .dck, KI-Testspiele gegen Meta-Decks per forge sim). 1.18.0: Naechste beste Wildcard (Planen), Starthand-Simulation (1000 Haende), Papier-Einkaufsliste, Mehr-Menue am Handy, ruhige Preise, Farbband statt Standardbild. 1.17.0: Fable-Pruefung: Deck-Vergleich (null, gemischte Formate), Papier-Farben/Legalitaet bei fehlenden Daten, Matches einzeln aendern/loeschen, Handy-Kopf, Stale-Warnung, Fusszeile je Modus, tests.ps1 baut nicht mehr in spielweise.html. 1.16.0: Frontend schlank (Aktionsleiste, Unterreiter, Planen-Menue), Backend schlank (sync.py), Warteschlange 64. 1.15.0: Spielweise per Claude-Agent (Knopf). 1.14.0: Legal machen, Deck-IDs ohne Format. 1.13.1: Audit-Fixes (Explorer allowedTitleIds, leere Decks, Sync-Sperre, Papierkorb). 1.13.0: Decks anderer Spieler (Arena-Vorlagen) ein-/ausblenden. 1.12.0: Decks aus Arena holen. 1.11.0: Neues Deck in zwei Schritten, Deck loeschen mit Papierkorb. 1.10.0: Sync von mehreren PCs (pcs.json), Arena-Installation je PC per Registry/Steam. 1.9.3: Deck erzeugen, Frontend-Mix. 1.9.2: Mana-Rechner, Auswertung, Deck-Vergleich; Alchemy-Filter. 1.9.1: auf go holt die Quelle "go" die Sammlung lokal statt per ssh; Edge-Suche auch unter EdgeCore
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 47846
 # Bilder/Konfiguration aus assets\ (assets.js); nur einfache Namen, keine "..", feste Dateitypen
@@ -103,7 +104,7 @@ def run(cmd, timeout=600):
         )
     except subprocess.TimeoutExpired:
         log.info("schritt %s timeout", " ".join(cmd[:4]))
-        return 124, f"Zeitlimit {timeout} s überschritten."
+        return 124, f"Zeitlimit {timeout} s überschritten. / Time limit of {timeout} s exceeded."
     log.info("schritt %s rc=%s", " ".join(cmd[:4]), p.returncode)
     return p.returncode, (p.stdout + p.stderr).strip()
 
@@ -132,12 +133,12 @@ def fern_dateien():
 def wildcards_speichern(daten):
     """Prueft und schreibt wildcards.json; liefert Fehlertext oder None."""
     if not isinstance(daten, dict):
-        return "Ungültige Daten."
+        return {"de": "Ungültige Daten.", "en": "Invalid data."}
     neu = {}
     for r in RAR:
         v = daten.get(r)
         if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 9999:
-            return f"{r}: ganze Zahl von 0 bis 9999 erwartet."
+            return {"de": f"{r}: ganze Zahl von 0 bis 9999 erwartet.", "en": f"{r}: whole number from 0 to 9999 expected."}
         neu[r] = v
     neu["stand"] = time.strftime("%Y-%m-%d")
     atomar.schreiben(os.path.join(HERE, "wildcards.json"), json.dumps(neu) + "\n")
@@ -155,11 +156,14 @@ def wildcards_aus_log():
 
     p = os.path.join(mtga_export.ARENA_LOG_DIR, "Player.log")
     if not os.path.exists(p):
-        return "Arena-Log auf diesem PC nicht gefunden.", None
+        return {"de": "Arena-Log auf diesem PC nicht gefunden.", "en": "Arena log not found on this PC."}, None
     with open(p, encoding="utf-8", errors="replace") as f:
         w = mtga_export.find_wildcards(f.read())
     if not w:
-        return "Keine Wildcards im Arena-Log. Arena starten und einmal den Reiter Decks öffnen.", None
+        return {
+            "de": "Keine Wildcards im Arena-Log. Arena starten und einmal den Reiter Decks öffnen.",
+            "en": "No wildcards in the Arena log. Start Arena and open the Decks tab once.",
+        }, None
     return wildcards_speichern(w), w
 
 
@@ -184,7 +188,7 @@ def deck_speichern(daten):
     if not did and papierdecks.name_schrift(daten.get("name")):
         return False, [["Deck", False, papierdecks.NAME_SCHRIFT]], None
     if not did or fmt not in FORMATE or not isinstance(roh, str) or not roh.strip():
-        return False, [["Deck", False, "Name, Format und Liste nötig."]], None
+        return False, [["Deck", False, papierdecks.UNVOLLSTAENDIG]], None
     if deckbau.menge_zu_gross(roh.splitlines()):
         return False, [["Deck", False, deckbau.MENGE_ZU_GROSS]], None
     if not deckbau.parse_lines(roh.splitlines())[1]:  # nur "Deck" ohne Karten machte jeden Sync rot
@@ -193,15 +197,16 @@ def deck_speichern(daten):
     if daten.get("stand") and daten["stand"] != papierdecks.stand(ziel):  # anderes Fenster war schneller
         return False, [["Deck", False, papierdecks.VERALTET]], None
     if os.path.exists(ziel) and daten.get("ueberschreiben") is not True:  # "Neu" mit vorhandenem Namen
-        return False, [["Deck", False, f"Ein Deck „{did}“ gibt es schon. Anderen Namen wählen."]], None
+        return False, [["Deck", False, papierdecks.gibt_es(did)]], None
     verlauf.sichern(did)  # alte Fassung merken, bevor sie ueberschrieben wird
     zeilen = [z for z in roh.splitlines() if not re.match(r"\s*#\s*Format:", z, re.I)]
     atomar.schreiben(ziel, f"# Format: {fmt}\n" + "\n".join(zeilen).strip() + "\n")
     log.info("deck gespeichert %s", did)
     rc, out = run(PY + ["deckbau.py", did])
     # 0 = ok, 3 = nur Wildcards reichen nicht (gespeichert, Seite zeigt Bedarf); 1/2 = Regelfehler/Daten fehlen
-    fehler = [z.removeprefix("FEHLER: ") for z in out.splitlines() if z.startswith("FEHLER")]
-    teile = [["Deck", rc in (0, 3), "\n".join(fehler) or (out.splitlines()[-1] if out else did)]]
+    fehler = [z.removeprefix("FEHLER: ").split("\t", 1) for z in out.splitlines() if z.startswith("FEHLER")]
+    text = {"de": "\n".join(f[0] for f in fehler), "en": "\n".join(f[-1] for f in fehler)}  # deckbau._melden: "de<Tab>en"
+    teile = [["Deck", rc in (0, 3), text if fehler else (out.splitlines()[-1] if out else did)]]
     ok, t2 = bauen("", nur_seite=True)
     return rc in (0, 3) and ok, teile + [list(t) for t in t2], did
 
@@ -254,7 +259,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if pfad in ("/", "/index.html"):
             p = os.path.join(HERE, "spielweise.html")
             if not os.path.exists(p):
-                text = "Seite fehlt: im Projektordner 'python -I seite_bauen.py' ausführen."
+                befehl = "python -I seite_bauen.py"
+                text = f"Seite fehlt: im Projektordner '{befehl}' ausführen. / Page missing: run '{befehl}' in the project folder."
                 return self._send(503, text, "text/plain; charset=utf-8")
             with open(p, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -295,13 +301,14 @@ class H(http.server.BaseHTTPRequestHandler):
         return d if isinstance(d, dict) else {}
 
     def do_POST(self):
+        daten = self._body()  # auch vor einer Ablehnung lesen: sonst bricht Windows die Verbindung ab, bevor sie ankommt
         # Edge schickt Origin bei POST immer; ohne Origin (curl, andere Prozesse) ablehnen
         if not self._host_ok() or self.headers.get("Origin") not in ORIGINS:
             return self._send(403, '{"fehler":"herkunft"}')
         state["ping"] = time.time()
         pfad = self.path.partition("?")[0]
         fn = routen.gesperrt(pfad) or routen.POST.get(pfad)
-        return self._route(fn, self._body() if fn else None)
+        return self._route(fn, daten if fn else None)
 
 
 def waechter(srv):
@@ -328,6 +335,18 @@ def umbenennen_reparieren():
         log.error("CRASH umbenennen reparieren %s", traceback.format_exc())
 
 
+def seite_veraltet() -> bool:
+    """True, wenn die Seite fehlt oder aus einer anderen Vorlage stammt (erster Start, git pull): ui\\*.js kommt
+    immer frisch von der Platte und passt dann nicht zu ihr. Die Kennung schreibt seite_bauen.py ans Seitenende."""
+    try:
+        with open(os.path.join(HERE, "spielweise.template.html"), "rb") as f:
+            kennung = hashlib.sha256(f.read()).hexdigest()
+        with open(os.path.join(HERE, "spielweise.html"), "rb") as f:
+            return kennung.encode() not in f.read()[-200:]
+    except OSError:
+        return True
+
+
 def main():
     try:
         srv = Srv(("127.0.0.1", PORT), H)
@@ -336,8 +355,8 @@ def main():
         srv = None
     if srv:  # Port gebunden: kein zweiter Prozess repariert gleichzeitig
         umbenennen_reparieren()
-    if srv and not os.path.exists(os.path.join(HERE, "spielweise.html")):  # erster Start / first start
-        run(PY + ["seite_bauen.py"])
+        if seite_veraltet():
+            run(PY + ["seite_bauen.py"])
     prof = os.path.join(HERE, "out", "edge-profil")
     edge = edge_pfad()
     if edge is None and "--ohne-fenster" not in sys.argv:

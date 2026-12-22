@@ -8,7 +8,8 @@ log = logging.getLogger("memscan")
 PROCESS_QUERY_INFORMATION, PROCESS_VM_READ = 0x0400, 0x0010
 MEM_COMMIT, PAGE_NOACCESS, PAGE_GUARD = 0x1000, 0x01, 0x100
 MAX_GAP, MIN_BLOCK, MAX_QTY = 24, 200, 1000
-WINDOW = 4 * 1024 * 1024  # bytes read around each hit
+BLOCK = 64 * 1024 * 1024  # bytes read at once
+OVERLAP = 4 * 1024 * 1024  # a collection on a block border is complete in one of the two blocks (it is below 1 MB)
 
 
 class MBI(ctypes.Structure):
@@ -35,17 +36,26 @@ def _regions(h):
         addr = base + size
 
 
+def _blocks(regions):
+    """Split big regions into overlapping blocks: no single buffer above BLOCK."""
+    for base, size in regions:
+        off = 0
+        while size - off > BLOCK:
+            yield base + off, BLOCK
+            off += BLOCK - OVERLAP
+        yield base + off, size - off
+
+
 def _read(h, addr, size):
-    buf = ctypes.create_string_buffer(size)
-    got = ctypes.c_size_t(0)
-    ok = ctypes.windll.kernel32.ReadProcessMemory(h, ctypes.c_void_p(addr), buf, size, ctypes.byref(got))
-    return buf.raw[:got.value] if got.value else b""
+    buf, got = bytearray(size), ctypes.c_size_t(0)
+    ctypes.windll.kernel32.ReadProcessMemory(
+        h, ctypes.c_void_p(addr), (ctypes.c_char * size).from_buffer(buf), ctypes.c_size_t(size), ctypes.byref(got))
+    return memoryview(buf)[:got.value]  # no second copy
 
 
-def _extract(data, hit_off, stride, known):
+def _extract(ints, hit_off, stride, known):
     """Walk outwards from a hit over (id, qty) pairs with the given stride (in 4-byte words); + byte range of the block."""
-    n = len(data) // 4
-    ints = struct.unpack_from(f"<{n}I", data)
+    n = len(ints)
     h = hit_off // 4
     blk, dupes, von, bis = {}, 0, h, h
     for step in (-stride, stride):
@@ -81,7 +91,7 @@ def scan(anchors, known):
     rx = re.compile(b"|".join(re.escape(p) for p in pats), re.S)
     best, best_score = None, (-1, 0)
     try:
-        for base, size in _regions(h):
+        for base, size in _blocks(_regions(h)):
             if size < 4096 * 4:
                 continue
             try:
@@ -89,31 +99,28 @@ def scan(anchors, known):
             except MemoryError:  # grosser Bereich ohne Speicher: ueberspringen, die Suche laeuft weiter
                 log.info("region skipped: MemoryError size=%d", size)
                 continue
-            fertig = []  # fertig: Bereiche schon gelesener Listen
+            ints = memoryview(data)[: len(data) // 4 * 4].cast("I")  # einmal je Bereich, ohne Kopie
+            # Ende der schon gelesenen Listen. Treffer kommen aufsteigend und jede Liste enthaelt ihren Treffer:
+            # ein Treffer bis hierhin liegt also in einer gelesenen Liste.
+            gelesen = -1
             for m in rx.finditer(data):
                 off = m.start()
-                if off % 4:
+                if off % 4 or off <= gelesen:
                     continue
-                if any(a <= off <= b for a, b in fertig):
-                    continue
-                lo = max(0, off - WINDOW // 2)
-                lo -= lo % 4
-                win = data[lo: off + WINDOW // 2]
-                klein, anz = None, len(fertig)
+                klein, gross = None, -1
                 for stride in (2, 3, 4):
-                    blk, dupes, a, b = _extract(win, off - lo, stride, known)
+                    blk, dupes, _, b = _extract(ints, off, stride, known)
                     if len(blk) < MIN_BLOCK:
-                        klein = klein or (lo + a, lo + b)
+                        klein = b if klein is None else klein
                         continue
-                    fertig.append((lo + a, lo + b))
+                    gross = max(gross, b)
                     hit = {pats[struct.pack("<II", k, v)] for k, v in blk.items()
                            if struct.pack("<II", k, v) in pats}
                     score = (len(hit), len(blk) - dupes)  # Groesse zaehlt: ein altes Bruchstueck ohne Dopplung schlug die Sammlung
                     log.info("candidate base=%#x stride=%d size=%d anchors=%d dupes=%d", base, stride, len(blk), len(hit), dupes)
                     if score > best_score:
                         best, best_score = blk, score
-                if len(fertig) == anz:  # nur kleine Listen: denselben Bereich nicht fuer jeden Treffer neu lesen
-                    fertig.append(klein)
+                gelesen = gross if gross >= 0 else klein  # nur kleine Listen: auch nicht fuer jeden Treffer neu lesen
     finally:
         ctypes.windll.kernel32.CloseHandle(h)
     if best is None or best_score[0] < min(len(anchors), 2):

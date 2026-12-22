@@ -55,6 +55,7 @@
       frage: (n) => n + " Deck(s) wirklich umbenennen? Vorher entsteht eine Sicherung.",
       fertig: (n) => n + " Deck(s) umbenannt.",
       sich: "Sicherung: ",
+      seite: "Die Seite wurde nicht neu gebaut. Im Sync-Menü „Nur neu bauen“ wählen.",
       konflikt: "Gesperrt oder Konflikt (409): ",
       fehler: "Fehlgeschlagen: ",
       datei: "Datei",
@@ -92,6 +93,7 @@
       frage: (n) => "Really rename " + n + " deck(s)? A backup is made first.",
       fertig: (n) => n + " deck(s) renamed.",
       sich: "Backup: ",
+      seite: "The page was not rebuilt. Choose “Rebuild only” in the sync menu.",
       konflikt: "Locked or conflict (409): ",
       fehler: "Failed: ",
       datei: "File",
@@ -403,7 +405,7 @@
           msg(h("p", { class: "ub-bad" }, l.fehler + r._fehler));
         } else if (r._http === 409) {
           msg(h("p", { class: "ub-bad" }, l.konflikt + meldung(r, "")));
-        } else if (r._http >= 400 || !r.ok) {
+        } else if (r._http >= 400 || (!r.ok && !Object.keys(r.umbenannt || {}).length)) {
           msg(h("p", { class: "ub-bad" }, l.fehler + meldung(r, l.ungueltig)));
         } else {
           const u = r.umbenannt || {},
@@ -417,8 +419,9 @@
           msg(
             h("p", { class: "hint" }, l.fertig(Object.keys(u).length || p.length)),
             h("p", { class: "ub-m" }, l.sich + (r.sicherung || "")),
+            r.ok ? null : h("p", { class: "ub-bad" }, l.seite), // umbenannt, nur die Seite ist noch alt
           );
-          setTimeout(() => location.reload(), 1500);
+          if (r.ok) setTimeout(() => location.reload(), 1500);
         }
         pruefe();
       }

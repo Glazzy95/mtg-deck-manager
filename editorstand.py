@@ -80,6 +80,7 @@ def stand(modus: str, fmt: str, text: str) -> dict:
         [],
         {},
     )
+    zahl = deckbau.kopien(main, side)  # "A-X", "X" und "X // Y" zusammen, wie die Deckpruefung
     for n in sorted(set(main) | set(side)):
         k = get(n)
         gesamt = main.get(n, 0) + side.get(n, 0)
@@ -89,7 +90,7 @@ def stand(modus: str, fmt: str, text: str) -> dict:
         if k is not None:
             karten[n] = k
         mx = k["max"] if k else ("x" if basic else (1 if commander else 4))
-        zeilen[n] = {"n": gesamt, "max": mx, "ueber": mx != "x" and gesamt > mx}
+        zeilen[n] = {"n": gesamt, "max": mx, "ueber": mx != "x" and zahl[deckbau.gleich(n)] > mx}
         if k and "Land" not in k["typ"] and main.get(n):
             kurve[min(k["mw"], 7)] += main[n]
         hab = gesamt if basic else min(gesamt, (k or {}).get("besitz", 0))

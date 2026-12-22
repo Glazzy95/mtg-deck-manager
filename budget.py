@@ -86,9 +86,9 @@ def kandidaten(karte, alle, farben, db, pool, grenze=4):
                     pips[ch] = pips.get(ch, 0) + n
         f = max(pips, key=pips.get) if pips else next(iter(sorted(farben)), "")
         return [(BASIS[f], 99)] if f in BASIS else []
-    out = []
+    out, zahl = [], deckbau.kopien(alle, {})
     for name, besitz, ht2, mw2, f2, rang in pool:
-        frei = min(besitz, grenze) - alle.get(name, 0)  # hoechstens 4 Kopien (Brawl 1), auch bei mehreren Drucken
+        frei = min(besitz, grenze) - zahl.get(deckbau.gleich(name), 0)  # hoechstens 4 Kopien (Brawl 1), auch bei mehreren Drucken
         if frei > 0 and ht2 == ht and f2 <= farben and abs(mw2 - mw) <= 1:
             out.append((abs(mw2 - mw), -rang, name, frei))
     return [(n, frei) for *_, n, frei in sorted(out)[:3]]
@@ -341,14 +341,21 @@ def analyse(
     fmt = fmt if fmt in FORMATE else fmt0
     kdb = deckbau.kartendb(fmt)
     if kdb is None:
-        return {"fehler": [f"Kartenliste {fmt} fehlt: im Reiter Karten auslesen 'Nur neu bauen' ausführen."]}
+        return {
+            "fehler": [
+                {
+                    "de": f"Kartenliste {fmt} fehlt: im Sync-Menü „Nur neu bauen“ wählen.",
+                    "en": f"Card list {fmt} missing: choose “Rebuild only” in the sync menu.",
+                }
+            ]
+        }
     db, by = kdb["karten"], deckbau.collection()
     brawl = fmt == "Brawl"
     pool = eigene(db, brawl)
     wild = wild or json.load(open(os.path.join(deckbau.HERE, "wildcards.json"), encoding="utf-8"))
     # Brawl: kein Auto-Tausch (Singleton und Kommandeur-Identitaet wuerden brechen)
     getauscht = tauschen(fmt, main, side, db, by, wild, pool) if budget and fmt != "Brawl" else []
-    fehler = deckbau.check("Deck", main, side, kdb)
+    fehler = deckbau.check(main, side, kdb)
     tot, miss = deckbau.craft_need([(fmt, main, side)], by)
     farben = deckfarben(set(main) | set(side), db)
     kmd = next(iter(side), None)
@@ -358,7 +365,7 @@ def analyse(
     return {
         "format": fmt,
         "anzahl": [sum(main.values()), sum(side.values())],
-        "fehler": [e.removeprefix("Deck: ") for e in fehler],
+        "fehler": fehler,
         "need": tot,
         "wild": {r: wild.get(r, 0) for r in deckbau.RAR},
         "ueber": [r for r in deckbau.RAR if tot[r] > wild.get(r, 0)],
@@ -496,6 +503,6 @@ if __name__ == "__main__":
         _, m2, s2, _ = deckbau.parse_lines(a["text"].splitlines())
         alle2 = zaehlen(m2, s2)
         assert sum(m2.values()) == 60 and all(n <= 4 for c, n in alle2.items() if c != "Forest"), a  # noqa: S101
-        assert a["need"]["rare"] == rare and not [e for e in a["fehler"] if "Kopien" in e], a  # noqa: S101
+        assert a["need"]["rare"] == rare and not [e for e in a["fehler"] if "Kopien" in e["de"]], a  # noqa: S101
     # Papier-Tests: _test\test_budget.py
     print("selbsttest ok", VERSION)

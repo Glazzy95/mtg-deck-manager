@@ -152,6 +152,7 @@ def einkauf(ids: list[str] | None, budget: float | None) -> dict:
     alle = sorted(p.stem for p in DECKS.glob("*.txt") if DECK_RE.fullmatch(p.stem))
     gewaehlt = alle if ids is None else [i for i in alle if i in ids]
     bedarf: dict[str, int] = {}
+    voll: dict[str, str] = {}
     for did in gewaehlt:
         try:
             _, main, side, _ = deckbau.parse(str(DECKS / f"{did}.txt"))
@@ -159,15 +160,17 @@ def einkauf(ids: list[str] | None, budget: float | None) -> dict:
             continue
         je: dict[str, int] = {}
         for name in {*main, *side}:
-            ziel = name.removeprefix("A-")  # "A-X" und "X" zaehlen gleich (wie deckbau.check_brawl)
+            ziel = deckbau.gleich(name)  # "A-X", "X" und "X // Y" zaehlen als eine Karte
             je[ziel] = je.get(ziel, 0) + main.get(name, 0) + side.get(name, 0)
+            voll[ziel] = max(voll.get(ziel, ""), name.removeprefix("A-"), key=len)  # "X // Y" anzeigen, nicht nur "X"
         for ziel, n in je.items():
             if not papierregeln.ist_basic(ziel):
                 bedarf[ziel] = max(bedarf.get(ziel, 0), n)
     have = vorn(lesen()["karten"])
     pk = preise.lesen()["karten"]
     zeilen = []
-    for name, n in bedarf.items():
+    for ziel, n in bedarf.items():
+        name = voll[ziel]
         fehlt = n - anzahl(have, name)
         if fehlt <= 0:
             continue

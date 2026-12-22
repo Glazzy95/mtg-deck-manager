@@ -213,16 +213,20 @@ GET = {
 
 
 # ---------- POST ----------
+def _fehler_liste(code: int, de: str, en: str) -> tuple:
+    return code, {"fehler": [{"de": de, "en": en}]}
+
+
 def p_analyse(d):  # nur lesen, kein Lock noetig
     if not isinstance(d.get("text"), str):
-        return 400, {"fehler": ["Keine Liste."]}
+        return _fehler_liste(400, "Keine Liste.", "No list.")
     modus, eur = _modus(d.get("modus")), d.get("budget_eur")
     if not modus or (
         eur is not None and (isinstance(eur, bool) or not isinstance(eur, int | float) or not 0 <= eur <= 100000)
     ):
-        return 400, {"fehler": ["Modus oder Budget ungültig."]}
+        return _fehler_liste(400, "Modus oder Budget ungültig.", "Invalid mode or budget.")
     if modus == "papier" and d.get("format") is not None and d.get("format") not in PAPIERFORMATE:
-        return 400, {"fehler": ["Papier-Format ungültig."]}
+        return _fehler_liste(400, "Papier-Format ungültig.", "Invalid paper format.")
     kw = {"budget": d.get("budget") is True}
     if modus == "papier":
         kw.update(modus="papier", budget_eur=eur)
@@ -231,10 +235,18 @@ def p_analyse(d):  # nur lesen, kein Lock noetig
     except FileNotFoundError as e:
         A.log.error("analyse datei fehlt %s", os.path.basename(e.filename or ""))
         name = os.path.basename(e.filename or "")
-        return 503, {"fehler": [f"{name} fehlt: im Reiter Karten auslesen die Sammlung lesen."]}
+        return _fehler_liste(
+            503,
+            f"{name} fehlt: im Sync-Menü die Sammlung lesen.",
+            f"{name} missing: read the collection in the sync menu.",
+        )
     except (OSError, ValueError):  # Kartenliste wird gerade neu geschrieben
         A.log.error("analyse %s", traceback.format_exc())
-        return 503, {"fehler": ["Kartenlisten werden gerade neu gebaut, gleich noch einmal prüfen."]}
+        return _fehler_liste(
+            503,
+            "Kartenlisten werden gerade neu gebaut, gleich noch einmal prüfen.",
+            "Card lists are being rebuilt, check again shortly.",
+        )
 
 
 TEXT_MAX = 20000  # wie der Editor (ui\editor.js)
@@ -274,13 +286,16 @@ def p_legal(d):
     return 200, r
 
 
-BELEGT = "Ein Sync läuft noch. Gleich noch einmal versuchen. / A sync is still running. Try again shortly."
+BELEGT = {
+    "de": "Ein Sync läuft noch. Gleich noch einmal versuchen.",
+    "en": "A sync is still running. Try again shortly.",
+}
 WARTEN = 2  # Sekunden: kurze Laeufe (Seite neu bauen) abwarten, einen langen Sync nicht
 
 
 def p_deck(d):
     if _modus(d.get("modus")) is None:
-        return 400, {"ok": False, "teile": [["Deck", False, "Modus ungültig."]], "id": None}
+        return 400, {"ok": False, "teile": [["Deck", False, {"de": "Modus ungültig.", "en": "Invalid mode."}]], "id": None}
     if not A.lock.acquire(timeout=WARTEN):  # nie minutenlang auf einen Sync warten
         return 409, {"ok": False, "teile": [["Deck", False, BELEGT]], "id": None}
     try:
@@ -294,7 +309,7 @@ def p_kopieren(d):
     """Arena-Deck als Papier-Deck kopieren; 409 wenn es das Papier-Deck schon gibt oder ein Sync laeuft."""
     did = d.get("deck")
     if not ergebnisse.deck_ok(did):
-        return 400, {"ok": False, "id": None, "teile": [["Deck", False, "Deck ungültig."]]}
+        return 400, {"ok": False, "id": None, "teile": [["Deck", False, {"de": "Deck ungültig.", "en": "Invalid deck."}]]}
     if not A.lock.acquire(timeout=WARTEN):
         return 409, {"ok": False, "id": None, "teile": [["Deck", False, BELEGT]]}
     try:

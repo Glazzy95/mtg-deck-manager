@@ -46,12 +46,15 @@ def gleiche_datei(alt: dict | None, kenn: bytes, groesse: int) -> bool:
 
 
 def zeiten(text: str) -> tuple[list, list]:
-    pos, werte = [], []
-    for m in KOPF.finditer(text):
+    """Zeitstempel im Text. Mit "/" gilt Monat/Tag; steht irgendwo vorn eine Zahl ueber 12, dann Tag/Monat (en-GB).
+    shortcut: Tag/Monat ist bis zum 12. des Monats nicht erkennbar, bei Bedarf das Windows-Datumsformat abfragen."""
+    pos, werte, koepfe = [], [], list(KOPF.finditer(text))
+    tag_vorn = any(m[2] == "/" and int(m[1]) > 12 for m in koepfe)
+    for m in koepfe:
         a, sep, b, jahr, hh, mi, ss, ampm = m.groups()
         if ampm:  # en-US 12-Stunden-Zeit: 12 AM = 0, PM +12
             hh = str(int(hh) % 12 + (12 if ampm.lower() == "pm" else 0))
-        tag, mon = (int(a), int(b)) if sep == "." else (int(b), int(a))
+        tag, mon = (int(a), int(b)) if sep == "." or tag_vorn else (int(b), int(a))
         try:
             z = datetime(int(jahr), mon, tag, int(hh), int(mi), int(ss)).isoformat()
         except ValueError:

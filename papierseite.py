@@ -91,7 +91,7 @@ def _deck(f, db, erg, rot, std):
         "weak": LEER,
         "tips": {"de": [], "en": []},
         "code": "",
-        "quelle": f.read_text(encoding="utf-8"),
+        "quelle": deckbau.text_lesen(f),
         "geaendert": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds"),
         "fmt": fmt,
         "need": {},

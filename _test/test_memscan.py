@@ -1,9 +1,11 @@
 """test_memscan 1.0.0: Suche der Sammlung in erfundenem Speicher, ohne Arena. Start: python -I _test\\test_memscan.py"""
 
+import ctypes
 import os
 import struct
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -43,6 +45,43 @@ class T(unittest.TestCase):
         with mock.patch.object(memscan, "_extract", wraps=memscan._extract) as lesen:
             self.assertEqual(len(self.suche(bytes(20_000) + liste(40) * 50 + bytes(200_000) + liste(5000))), 5000)
         self.assertLess(lesen.call_count, 10)
+
+    def test_viele_verstreute_treffer(self):
+        """#8: 20000 einzelne Anker-Paare ausserhalb der Sammlung kosten Sekundenbruchteile, nicht Minuten."""
+        einzeln = (struct.pack("<II", 1010, 3) + bytes(400)) * 20_000
+        t = time.monotonic()
+        self.assertEqual(len(self.suche(einzeln + liste(5000) + bytes(20_000))), 5000)
+        self.assertLess(time.monotonic() - t, 20)
+
+    def test_grosser_bereich_in_bloecken(self):
+        """#8: kein Puffer ueber BLOCK; eine Sammlung auf der Blockgrenze wird ganz gefunden."""
+        speicher = bytes(290_000) + liste(5000) + bytes(400_000)
+        groessen = []
+
+        def lesen(_h, addr, size):
+            groessen.append(size)
+            return speicher[addr : addr + size]
+
+        with (
+            mock.patch.object(memscan, "BLOCK", 300_000),
+            mock.patch.object(memscan, "OVERLAP", 60_000),
+            mock.patch.object(memscan, "find_pid", os.getpid),
+            mock.patch.object(memscan, "_regions", lambda _h: [(0, len(speicher))]),
+            mock.patch.object(memscan, "_read", lesen),
+        ):
+            self.assertEqual(len(memscan.scan(ANKER, BEKANNT)), 5000)
+        self.assertLessEqual(max(groessen), 300_000)
+        self.assertGreater(len(groessen), 1)
+
+    def test_echtes_lesen(self):
+        """_read holt Bytes aus dem eigenen Prozess (echter ReadProcessMemory-Aufruf)."""
+        quelle = ctypes.create_string_buffer(liste(300))
+        h = ctypes.windll.kernel32.OpenProcess(0x0410, False, os.getpid())
+        try:
+            self.assertEqual(bytes(memscan._read(h, ctypes.addressof(quelle), 2400)), liste(300))
+            self.assertEqual(len(memscan._read(h, 0, 4096)), 0)  # nicht lesbar: leer
+        finally:
+            ctypes.windll.kernel32.CloseHandle(h)
 
     def test_leer(self):
         self.assertIsNone(self.suche(bytes(100_000)))

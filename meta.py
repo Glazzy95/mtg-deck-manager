@@ -50,7 +50,7 @@ def archetypen() -> list:
         karten = {}
     out = []
     for p in dateien:
-        kopf = next((z for z in p.read_text(encoding="utf-8").splitlines() if z.startswith("# Meta:")), "")
+        kopf = next((z for z in p.read_text(encoding="utf-8", errors="replace").splitlines() if z.startswith("# Meta:")), "")
         m = KOPF.match(kopf)
         name, quelle, datum = (m.group(1), m.group(2), m.group(3)) if m else (p.stem, "", "")
         out.append({"id": p.stem, "name": name, "farben": _farben(p, karten), "quelle": quelle, "datum": datum})

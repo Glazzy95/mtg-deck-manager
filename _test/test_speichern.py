@@ -55,6 +55,52 @@ class Speichern(unittest.TestCase):
         self.assertEqual((ok, did, teile[0][2]), (False, None, app.deckbau.MENGE_ZU_GROSS))
         self.assertEqual(list((self.w / "decks").iterdir()), [])
 
+    def test_seite_veraltet(self):
+        """Nach einem Update baut der Start die Seite neu: neue ui\\*.js mit alter Seite waeren kaputt."""
+        self.assertTrue(app.seite_veraltet())  # beide fehlen
+        vorlage, seite = self.w / "spielweise.template.html", self.w / "spielweise.html"
+        vorlage.write_bytes(b"neu")
+        seite.write_bytes(b"alte Seite ohne Kennung")
+        self.assertTrue(app.seite_veraltet())
+        seite.write_bytes(b"Seite<!-- " + app.hashlib.sha256(b"neu").hexdigest().encode() + b" -->\n")
+        self.assertFalse(app.seite_veraltet())
+        vorlage.write_bytes(b"neuer")
+        self.assertTrue(app.seite_veraltet())
+
+    def test_regelfehler_je_sprache(self):
+        """Die CLI schreibt "FEHLER: de<Tab>en"; die Oberflaeche bekommt beide Sprachen getrennt, auch bei " / " im Namen."""
+        app.run = lambda cmd, timeout=600: (1, "FEHLER: X / Y nicht legal\tX / Y not legal\nFEHLER: Budget rare: 5 > 1")
+        _, teile, did = app.deck_speichern({"name": "Regel", "format": "Standard", "text": "4 Opt\n"})
+        self.assertTrue(did)
+        self.assertEqual(
+            teile[0][1:], [False, {"de": "X / Y nicht legal\nBudget rare: 5 > 1", "en": "X / Y not legal\nBudget rare: 5 > 1"}]
+        )
+
+    def test_sync_reihenfolge_und_fehlende_daten(self):
+        """#10: Exit 2 (Wildcards, Sammlung oder Kartenliste fehlt) ist kein Deckfehler. Matches erst nach kartendb."""
+        for did in ("Gut", "Ohne", "Kaputt"):
+            (self.w / "decks" / f"{did}.txt").write_text("4 Opt\n", encoding="utf-8")
+        rc, folge = {"Gut": 3, "Ohne": 2, "Kaputt": 1}, []
+
+        def run(cmd, timeout=600):
+            folge.append(cmd[-1] if "deckbau.py" in cmd else next(x for x in cmd if x.endswith(".py")))
+            return rc.get(cmd[-1], 0), ""
+
+        app.run = run
+        with (
+            mock.patch.object(app.sync, "sammlung", lambda _q: (True, "ok")),
+            mock.patch.object(app.sync, "wildcards_aus_sammlung", lambda: ("Wildcards", True, "")),
+            mock.patch.object(app.sync, "matches_holen", lambda _q: folge.append("matches") or ("Matches", True, "")),
+        ):
+            ok, teile = app.sync.bauen("neo")
+            self.assertEqual(folge, ["kartendb.py", "matches", "Gut", "Kaputt", "Ohne", "seite_bauen.py"])
+            self.assertFalse(ok)
+            text = next(t for t in teile if t[0] == "Decks")[2]
+            self.assertTrue(text["de"].endswith("Fehler: Kaputt"), text)
+            self.assertIn("1 of them incompletely", text["en"])
+            rc["Kaputt"] = 0
+            self.assertTrue(app.sync.bauen("")[0])
+
     def test_speichern_konflikt_ueberschreiben(self):
         d = {"name": "Testdeck", "format": "Standard", "text": "4 Opt\n"}
         ok, _, did = app.deck_speichern(d)
@@ -64,7 +110,8 @@ class Speichern(unittest.TestCase):
         ok, teile, did2 = app.deck_speichern({**d, "text": "4 Bolt\n"})  # gleicher Name ohne ueberschreiben
         self.assertFalse(ok)
         self.assertIsNone(did2)
-        self.assertIn("gibt es schon", teile[0][2])
+        self.assertIn("gibt es schon", teile[0][2]["de"])
+        self.assertIn("already exists", teile[0][2]["en"])
         self.assertIn("Opt", datei.read_text(encoding="utf-8"))
         ok, _, _ = app.deck_speichern({**d, "text": "4 Bolt\n", "ueberschreiben": True})
         self.assertTrue(ok)

@@ -249,6 +249,12 @@ class Matches(unittest.TestCase):
         pos, w = logpos.zeiten("[UnityCrossThreadLogger]03.12.2026 13:05:09 x")  # de ohne AM/PM
         self.assertEqual(w, ["2026-12-03T13:05:09"])
 
+    def test_zeit_tag_vorn(self):
+        """en-GB schreibt Tag/Monat: eine Zahl ueber 12 vorn entscheidet fuer das ganze Log."""
+        zeile = "[UnityCrossThreadLogger]{}/12/2026 13:05:09 x "
+        self.assertEqual(logpos.zeiten(zeile.format("03") + zeile.format(22))[1], ["2026-12-03T13:05:09", "2026-12-22T13:05:09"])
+        self.assertEqual(logpos.zeiten(zeile.format("03"))[1], ["2026-03-12T13:05:09"])  # nicht erkennbar: Monat/Tag
+
     def test_offen_kappung(self):
         voll = [{"m": f"{i:016x}", "datum": "2026-12-01", "erg": "S"} for i in range(250)]
         with ergebnisse.LOCK:

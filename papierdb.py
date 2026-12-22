@@ -7,6 +7,7 @@ EN: Fetches only missing cards, atomic write; network rules reused from preise._
 import logging
 import re
 import threading
+import urllib.error
 from datetime import date
 
 import preise
@@ -167,7 +168,7 @@ def _nachladen(namen, erneuern: bool) -> dict:
     if not erneuern:
         wunsch -= set(k)
     fehlt = sorted(wunsch - _fehl)
-    neu, unbekannt = 0, sorted(wunsch & _fehl)
+    neu, unbekannt, offline = 0, sorted(wunsch & _fehl), False
     for i in range(0, len(fehlt), BLOCK):
         paket = fehlt[i : i + BLOCK]
         try:
@@ -175,6 +176,7 @@ def _nachladen(namen, erneuern: bool) -> dict:
         except (OSError, ValueError) as e:  # Text nie loggen (kann URL enthalten)
             log.warning("papierdb offline: %s", type(e).__name__)
             unbekannt += fehlt[i:]
+            offline = isinstance(e, OSError) and not isinstance(e, urllib.error.HTTPError)  # HTTP-Antwort = online
             break
         nach: dict = {}
         for c in karten:
@@ -201,4 +203,4 @@ def _nachladen(namen, erneuern: bool) -> dict:
     if neu:
         preise._schreiben(_datei(), {"stand": date.today().isoformat(), "karten": k})
     log.info("papierdb neu=%d unbekannt=%d", neu, len(unbekannt))
-    return {"neu": neu, "unbekannt": unbekannt}
+    return {"neu": neu, "unbekannt": unbekannt, **({"offline": True} if offline else {})}

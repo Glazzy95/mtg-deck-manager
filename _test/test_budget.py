@@ -185,6 +185,13 @@ class Papier(unittest.TestCase):
         neu = next(m for m in r["miss"] if m[0] == "Neu")
         self.assertEqual(neu[3], [("Alt", 1)])  # Rot liegt ausserhalb der Identitaet; trotz Besitz 4 nur 1 Kopie
 
+    def test_ersatz_zaehlt_beide_schreibweisen(self):
+        """Mit 3 "A-Opt" im Deck ist nur noch ein "Opt" als Ersatz erlaubt."""
+        db = {"Bolt": {"typ": "Inst", "kosten": "R"}}
+        pool = [("Opt", 4, "Inst", 1, set(), 0)]
+        self.assertEqual(budget.kandidaten("Bolt", {"Bolt": 4, "A-Opt": 3}, set("R"), db, pool), [("Opt", 1)])
+        self.assertEqual(budget.kandidaten("Bolt", {"Bolt": 4, "A-Opt": 4}, set("R"), db, pool), [])
+
     def test_arena_unveraendert(self):
         w = budget._syn({"Y": 4})
         r = budget.analyse("Deck\n4 X\n56 Forest\n", "Standard", w, budget=True, neu_laden=False)

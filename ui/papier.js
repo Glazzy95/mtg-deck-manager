@@ -31,8 +31,7 @@
   );
 
   const heute = () => new Date().toLocaleDateString("sv-SE"); // lokales Datum YYYY-MM-DD
-  const zahl = (x) =>
-    x.toLocaleString(DM.lang() === "de" ? "de-DE" : "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const zahl = DM.zahl;
   const eur = (x) => h("span", { class: "eur" }, zahl(x));
   const preisVon = (name) => {
     const k = cache && cache.karten ? cache.karten[name] : null;

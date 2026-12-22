@@ -139,6 +139,10 @@ class Arena(Basis):
             (False, 7, 15, True),
         )
 
+    def test_gleiche_karte_zwei_schreibweisen(self):
+        z = editorstand.stand("arena", "Standard", "3 Opt\n3 A-Opt\n2 Shock\n2 Shock // Ice\n")["zeilen"]
+        self.assertEqual([z[n]["ueber"] for n in ("Opt", "A-Opt", "Shock", "Shock // Ice")], [True, True, False, False])
+
     def test_farben_ueber_decknamen(self):
         r = editorstand.stand("arena", "Standard", "4 Opt\n4 Shock\n")
         self.assertEqual((r["farben"], r["farbname"]), ("UR", "Izzet"))

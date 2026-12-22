@@ -81,7 +81,7 @@
         class: "pl-meta-tg",
         type: "button",
         "aria-expanded": "false",
-        "aria-label": DM.t(T.open),
+        "aria-label": DM.t(T.open) + ": " + DM.t(d.name),
         onclick: () => {
           const auf = fehl.hidden;
           fehl.hidden = !auf;
@@ -96,9 +96,9 @@
         : DM.h(
             "span",
             { class: "eur" },
-            d.eur.toFixed(2),
+            DM.zahl(d.eur),
             d.fehlt_eur != null && d.fehlt_eur !== d.eur
-              ? DM.h("small", { class: "hint" }, " · " + t("missing") + " " + d.fehlt_eur.toFixed(2))
+              ? DM.h("small", { class: "hint" }, " · " + t("missing") + " " + DM.zahl(d.fehlt_eur))
               : "",
           )
       : bedarf(d);
@@ -208,7 +208,7 @@
   );
 
   function info(i) {
-    if (typeof i === "number") return DM.h("span", { class: "eur" }, i.toFixed(2));
+    if (typeof i === "number") return DM.h("span", { class: "eur" }, DM.zahl(i));
     return RAR.includes(i) ? DM.rar(i) : DM.h("span", { class: "hint" }, i === "own" ? t("own") : String(i));
   }
 
@@ -314,7 +314,7 @@
     ),
   );
 
-  const f1 = (x) => x.toFixed(1);
+  const f1 = (x) => DM.zahl(x, 1);
 
   function balken(r) {
     return DM.h(
@@ -408,7 +408,7 @@
       DM.h(
         "p",
         { class: "hint" },
-        t("wc") + " " + t("wcNote") + ": " + (rows[0] ? rows[0].wc.toFixed(2) : "–") + ". " + t("est") + ". " + t("src") + ": " + d.regeln.quelle + ", " + t("chk") + " " + d.regeln.geprueft + ".",
+        t("wc") + " " + t("wcNote") + ": " + (rows[0] ? DM.zahl(rows[0].wc) : "–") + ". " + t("est") + ". " + t("src") + ": " + d.regeln.quelle + ", " + t("chk") + " " + d.regeln.geprueft + ".",
       ),
     );
   }
@@ -503,7 +503,7 @@
                           ? t("done") + ": " + k.fertig.join(", ") + (k.decks > k.fertig.length ? " (+" + (k.decks - k.fertig.length) + ")" : "")
                           : t("helps") + " " + k.decks + " " + t(k.decks === 1 ? "deck1" : "decks"),
                       ),
-                      DM.h("td", { class: "num" }, k.punkte.toFixed(2)),
+                      DM.h("td", { class: "num" }, DM.zahl(k.punkte)),
                       DM.h("td", {}, k.reicht ? t("yes") : t("no")),
                     ),
                   ),

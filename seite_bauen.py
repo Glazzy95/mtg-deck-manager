@@ -7,7 +7,7 @@ DE: Liest out\\deck_*.arena.txt, setzt Texte aus DECKS ein, schreibt spielweise.
 EN: Reads out\\deck_*.arena.txt, injects the texts from DECKS, writes spielweise.html.
 Usage: python -I seite_bauen.py   (add new decks to DECKS)
 """
-import contextlib, datetime, io, json, os, re
+import contextlib, datetime, hashlib, io, json, os, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "0.16.3"  # 0.16.3: Brawl; 0.16.2: Statistik aus manarechner; 0.16.1: fehlende deck-Datei
@@ -433,9 +433,9 @@ def export_da(did):
 def load(d):
     p = os.path.join(HERE, "out", f"deck_{d['id']}.arena.txt")
     d["modus"] = "arena"
-    d["code"] = open(p, encoding="utf-8").read().strip()
+    d["code"] = open(p, encoding="utf-8", errors="replace").read().strip()
     q = os.path.join(HERE, "decks", d["id"] + ".txt")
-    d["quelle"] = open(q, encoding="utf-8").read()  # fuer den Editor
+    d["quelle"] = deckbau.text_lesen(q)  # fuer den Editor
     d["geaendert"] = datetime.datetime.fromtimestamp(os.path.getmtime(q)).isoformat(timespec="seconds")
     fmt, main, side, _ = deckbau.parse(q)
     d["fmt"] = fmt
@@ -486,7 +486,9 @@ def craft_plan(data, wild):
     return {"karten": liste, "decks": sorted(decks, key=lambda x: (not x["ok"], sum(x["need"].values())))}
 
 
-TEMPLATE = open(os.path.join(HERE, "spielweise.template.html"), encoding="utf-8").read()
+with open(os.path.join(HERE, "spielweise.template.html"), "rb") as f:
+    VORLAGE = f.read()
+TEMPLATE = VORLAGE.decode("utf-8").replace("\r\n", "\n")
 # nur Decks mit Datei in decks\ (Historic-/Timeless-Fassungen liegen in decks\historic)
 ids = {d["id"] for d in DECKS}
 eigene = [eigenes(f[:-4]) for f in sorted(os.listdir(os.path.join(HERE, "decks"))) if f.endswith(".txt") and f[:-4] not in ids]
@@ -514,6 +516,6 @@ page = re.sub(r"/\*(DATA|PAPIER|UI|INFO)\*/(?:\[\]|\{\})", lambda m: BLOECKE[m.g
 ziel = os.environ.get("SEITE_ZIEL") or os.path.join(HERE, "spielweise.html")  # Tests bauen in _test\_bau, nicht ins getrackte File
 os.makedirs(os.path.dirname(os.path.abspath(ziel)), exist_ok=True)
 with open(ziel + ".tmp", "w", encoding="utf-8") as f:
-    f.write(page)
+    f.write(page + f"<!-- {hashlib.sha256(VORLAGE).hexdigest()} -->\n")  # app.seite_veraltet erkennt daran die Vorlage
 os.replace(ziel + ".tmp", ziel)
 print("spielweise.html written,", len(data), "decks,", len(papier), "paper decks")

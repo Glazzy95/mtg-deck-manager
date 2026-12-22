@@ -103,6 +103,13 @@ class Loeschen(Basis):
         self.assertEqual({e["id"] for e in deckloeschen.liste("arena")}, {D})
         self.assertEqual(len(deckloeschen.liste("arena")), 2)
 
+    def test_liste_mit_falscher_kodierung(self):
+        """Audit 12: eine Datei mit fremder Kodierung (ANSI) legt den Papierkorb nicht lahm."""
+        o = deckloeschen.korb("arena")
+        o.mkdir(parents=True, exist_ok=True)
+        (o / "Ansi.txt").write_bytes("# Format: Standard\n1 Jötun Grunt\n".encode("cp1252"))
+        self.assertEqual([(x["id"], x["format"]) for x in deckloeschen.liste("arena")], [("Ansi", "Standard")])
+
     def test_zuletzt_geloescht_zuerst(self):
         """Sortiert nach Loeschzeit, nicht nach dem alten Aenderungsdatum der Deckdatei."""
         import os

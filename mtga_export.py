@@ -17,6 +17,7 @@ DB_GLOBS = [  # Rueckfall, wenn Registry und Steam nichts liefern
     r"C:\Program Files (x86)\Steam\steamapps\common\MTGA\MTGA_Data\Downloads\Raw\Raw_CardDatabase*.mtga",
     r"C:\Program Files\Wizards of the Coast\MTGA\MTGA_Data\Downloads\Raw\Raw_CardDatabase*.mtga",
     r"C:\Program Files (x86)\Wizards of the Coast\MTGA\MTGA_Data\Downloads\Raw\Raw_CardDatabase*.mtga",
+    r"C:\Program Files\Epic Games\*\MTGA_Data\Downloads\Raw\Raw_CardDatabase*.mtga",  # Ordnername egal
 ]
 RAW = os.path.join("MTGA_Data", "Downloads", "Raw", "Raw_CardDatabase*.mtga")
 UNINSTALL = (r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",

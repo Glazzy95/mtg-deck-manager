@@ -101,7 +101,7 @@ def liste(modus: str) -> list[dict]:
         if not m:
             continue
         try:
-            kopf = p.read_text(encoding="utf-8").splitlines()[:5]
+            kopf = p.read_text(encoding="utf-8", errors="replace").splitlines()[:5]
         except OSError:
             kopf = []
         fmt = next((f.group(1).strip() for z in kopf if (f := FORMAT_RE.match(z))), "")

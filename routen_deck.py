@@ -17,7 +17,7 @@ import papierdecks
 VERSION = "1.4.0"  # 1.4.0: /api/deckname haengt bei belegter ID -2, -3 an (Schema ohne Format)
 log = logging.getLogger("routen_deck")
 MODI = ("arena", "papier")
-SUCHE_RE = re.compile(r"[\w ,.'/-]{0,40}")  # kein @, keine Steuerzeichen, hoechstens 40 Zeichen
+SUCHE_RE = re.compile(r"[\w ,.:&'/-]{0,40}")  # wie kartenpool.SUCH_RE; kein @, keine Steuerzeichen, hoechstens 40 Zeichen
 TYP_RE = re.compile(r"[A-Za-z]{1,20}")
 THEMA_RE = re.compile(r"[\w ,.'&/-]{0,30}")  # kein @, keine Steuerzeichen
 STRAT_RE = re.compile(r"[A-Za-z]{0,20}")  # Liste prueft decknamen.bauen (ok/fehler statt 400, fuer die Live-Vorschau)

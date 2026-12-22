@@ -28,6 +28,16 @@ FMT_ZEILE = re.compile(r"\s*#\s*Format:", re.IGNORECASE)
 NAME_SCHRIFT = "Der Name braucht lateinische Buchstaben oder Ziffern. / The name needs Latin letters or digits."
 
 
+UNVOLLSTAENDIG = {"de": "Name, Format und Liste nötig.", "en": "Name, format and list needed."}
+
+
+def gibt_es(did: str) -> dict:
+    return {
+        "de": f"Ein Deck „{did}“ gibt es schon. Anderen Namen wählen.",
+        "en": f"A deck “{did}” already exists. Choose another name.",
+    }
+
+
 def deck_id(name) -> str:
     """Dateiname aus dem Decknamen: nur A-Z, 0-9, - und _ (kein Pfad moeglich). Kein Text: leer."""
     if not isinstance(name, str):
@@ -109,17 +119,13 @@ def speichern(d: dict) -> tuple[bool, list, str | None]:
     if not did and name_schrift(d.get("name")):
         return False, [["Deck", False, NAME_SCHRIFT]], None
     if not did or fmt not in papierregeln.FORMATE or not isinstance(roh, str) or not roh.strip():
-        return False, [["Deck", False, "Name, Format und Liste nötig."]], None
+        return False, [["Deck", False, UNVOLLSTAENDIG]], None
     if deckbau.menge_zu_gross(roh.splitlines()):
         return False, [["Deck", False, deckbau.MENGE_ZU_GROSS]], None
     if d.get("stand") and d["stand"] != stand(ORDNER / f"{did}.txt"):
         return False, [["Deck", False, VERALTET]], None
     if (ORDNER / f"{did}.txt").exists() and d.get("ueberschreiben") is not True:
-        return (
-            False,
-            [["Deck", False, f"Ein Deck „{did}“ gibt es schon. Anderen Namen wählen."]],
-            None,
-        )
+        return False, [["Deck", False, gibt_es(did)]], None
     verlauf.sichern(did, "papier")
     _schreiben(did, fmt, roh)
     log.info("papier-deck gespeichert %s", did)
@@ -135,15 +141,15 @@ def kopieren(arena_id: str) -> tuple[int, dict]:
         return 404, {
             "ok": False,
             "id": None,
-            "teile": [["Deck", False, "Deck nicht gefunden."]],
+            "teile": [["Deck", False, {"de": "Deck nicht gefunden.", "en": "Deck not found."}]],
         }
     if (ORDNER / f"{arena_id}.txt").exists():
         return 409, {
             "ok": False,
             "id": arena_id,
-            "teile": [["Deck", False, "Papier-Deck gibt es schon."]],
+            "teile": [["Deck", False, {"de": "Papier-Deck gibt es schon.", "en": "The paper deck already exists."}]],
         }
-    roh = quelle.read_text(encoding="utf-8")
+    roh = deckbau.text_lesen(quelle)
     fmt = KOPIE.get(deckbau.parse_lines(roh.splitlines())[0], "Modern")
     _schreiben(arena_id, fmt, roh)
     log.info("papier-deck kopiert %s", arena_id)

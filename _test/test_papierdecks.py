@@ -84,6 +84,9 @@ class PD(unittest.TestCase):
             code, r = pd.kopieren(n)
             self.assertEqual((code, r["ok"]), (200, True))
             self.assertTrue((pd.ORDNER / f"{n}.txt").read_text(encoding="utf-8").startswith(f"# Format: {f}\n"))
+        (pd.ARENA / "ansi.txt").write_bytes("# Format: Standard\r\n4 Jötun Grunt\r\n".encode("cp1252"))
+        self.assertEqual(pd.kopieren("ansi")[0], 200)  # Windows-1252: Umlaut bleibt, kein Ersatzzeichen
+        self.assertIn("4 Jötun Grunt", (pd.ORDNER / "ansi.txt").read_text(encoding="utf-8"))
         c, r = pd.kopieren("k1")
         self.assertEqual((c, r["id"]), (409, "k1"))
         self.assertEqual(pd.kopieren("nichtda")[0], 404)

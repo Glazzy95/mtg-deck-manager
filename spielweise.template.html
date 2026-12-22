@@ -875,6 +875,7 @@ const reg=(k,id,o,intern)=>{
   if(i<0)a.push(e);else a[i]=e;sortReg(a);if(started&&!intern)neuBauen()};
 const mo=m=>m==="arena"||m==="papier"?m:modus,listOf=m=>mo(m)==="papier"?PAPIER:DATA;
 const DM={APP,lang:()=>lang,modus:()=>modus,t:tx,h:mk,api,
+  zahl:(x,n=2)=>Number(x).toLocaleString(lang==="de"?"de-DE":"en-GB",{minimumFractionDigits:n,maximumFractionDigits:n}),
   rar:(r,n)=>nodeOf(rar(r,n==null?n:Number(n))),gem:r=>nodeOf(gem(r)),ico:n=>nodeOf(ico(n)),
   on:(ev,fn)=>{if(typeof fn!=="function")return()=>{};(bus[ev]=bus[ev]||[]).push(fn);return()=>{bus[ev]=bus[ev].filter(f=>f!==fn)}},
   deck:()=>LIST()[cur],refresh:()=>render(),decks:m=>listOf(m).map(x=>x.id),deckNamen:m=>listOf(m).map(x=>({id:x.id,name:tx(x.name)})),
@@ -1330,7 +1331,7 @@ if(APP){
         const warn=(j.teile||[]).some(x=>!x[1]);  // Papier: gespeichert, aber Regelfehler zeigen
         if(nr===EDI.nr){edEmit("saved",text);EDI.offen=id;EDI.base=text;EDI.stand=j.stand}
         if(rename){const [r2,j2]=await post("/api/decks/umbenennen",{paare:[{modus,alt,neu}],trocken:false});
-          if(!j2||!j2.ok){if(nr===EDI.nr){$("eStat").textContent=l.umbErr+" "+(((j2&&j2.fehler)||[]).map(tx).join(" ")||"HTTP "+r2.status);eBtns(true)}else if(!$("edlg").open)location.reload();return}
+          if(!j2||!j2.ok&&!(j2.umbenannt||{})[alt]){if(nr===EDI.nr){$("eStat").textContent=l.umbErr+" "+(((j2&&j2.fehler)||[]).map(tx).join(" ")||"HTTP "+r2.status);eBtns(true)}else if(!$("edlg").open)location.reload();return}
           id=(j2.umbenannt||{})[alt]||neu;setDeck(modus,id)}  // gespeicherte IDs auf die neue ID
         if(nr!==EDI.nr){if(!$("edlg").open)location.reload();return}  // Editor inzwischen zu oder anderes Deck
         EDI.offen=id;nm.value=nm.dataset.id=id;nm.dataset.ok="1";

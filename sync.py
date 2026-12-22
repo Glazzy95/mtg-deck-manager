@@ -72,7 +72,7 @@ def sammlung(quelle: str) -> tuple:
     host, scp_ordner = pc["host"], pc["ordner"].replace("\\", "/")
     rc, out = A.run(["scp", "-q", *SSH_OPT, *A.fern_dateien(), f"{host}:{scp_ordner}/"], 120)
     if rc:
-        return False, f"Kopieren nach {pc['name']} fehlgeschlagen:\n" + out
+        return False, f"Kopieren nach {pc['name']} fehlgeschlagen / Copying to {pc['name']} failed:\n" + out
     rc, out = A.run(["ssh", *SSH_OPT, host, _ssh_befehl(pc, "mtga_export.py")], 300)
     if rc:
         return False, out
@@ -151,22 +151,37 @@ def matches_holen(quelle: str) -> tuple:
 
 def bauen(quelle: str, nur_seite: bool = False) -> tuple:
     """Sammlung (falls quelle), Wildcards und Matches holen, dann Kartenlisten, Decks und Seite bauen -> (ok, teile)."""
-    teile = []
+    teile, geholt = [], False
     if quelle:
         teile.append(("Sammlung", *sammlung(quelle)))
-        if teile[-1][1]:
+        geholt = teile[-1][1]
+        if geholt:
             teile.append(wildcards_aus_sammlung())
-            teile.append(matches_holen(quelle))
     if not nur_seite:
         rc, out = A.run(A.PY + ["kartendb.py", *A.FORMATE])
         teile.append(("Kartenlisten", rc == 0, out))
-        decks = sorted(f[:-4] for f in os.listdir(os.path.join(A.HERE, "decks")) if f.endswith(".txt"))
-        kaputt = [d for d in decks if A.run(A.PY + ["deckbau.py", d])[0] not in (0, 3)]  # 3 = nur Budget ueberschritten
-        text = f"{len(decks)} Decks geprüft" + (f", Fehler: {', '.join(kaputt)}" if kaputt else "")
-        teile.append(("Decks", not kaputt, text))
+    if geholt:  # erst nach den Kartenlisten: Gegnerfarben und -decks kommen aus ihnen
+        teile.append(matches_holen(quelle))
+    if not nur_seite:
+        teile.append(_decks_pruefen())
     rc, out = A.run(A.PY + ["seite_bauen.py"])
     teile.append(("Seite", rc == 0, out))
     return all(t[1] for t in teile), teile
+
+
+def _decks_pruefen() -> tuple:
+    """deckbau.py je Deck: 1 = Regelfehler, 2 = Daten fehlen (nur Hinweis, das Deck kann in Ordnung sein), 3 = Budget."""
+    decks = sorted(f[:-4] for f in os.listdir(os.path.join(A.HERE, "decks")) if f.endswith(".txt"))
+    rc = {d: A.run(A.PY + ["deckbau.py", d])[0] for d in decks}
+    kaputt = ", ".join(d for d in decks if rc[d] not in (0, 2, 3))
+    ohne = sum(1 for d in decks if rc[d] == 2)
+    de, en = f"{len(decks)} Decks geprüft", f"{len(decks)} decks checked"
+    if ohne:
+        de += f", {ohne} davon unvollständig: Wildcards, Sammlung oder Kartenliste fehlt"
+        en += f", {ohne} of them incompletely: wildcards, collection or card list missing"
+    if kaputt:
+        de, en = f"{de}, Fehler: {kaputt}", f"{en}, errors: {kaputt}"
+    return "Decks", not kaputt, {"de": de, "en": en}
 
 
 class DatenKaputt(Exception):
@@ -201,9 +216,14 @@ def wildcards_aus_sammlung() -> tuple:
         }
         return "Wildcards", False, kaputt
     if not w:
-        return "Wildcards", True, "Nicht im Arena-Log gefunden, bitte von Hand eintragen."
+        hand = {
+            "de": "Nicht im Arena-Log gefunden, bitte von Hand eintragen.",
+            "en": "Not found in the Arena log, please enter them by hand.",
+        }
+        return "Wildcards", True, hand
     fehler = A.wildcards_speichern(w)
-    return "Wildcards", not fehler, fehler or "Aus dem Arena-Log übernommen: " + A.wc_text(w)
+    ok = {"de": "Aus dem Arena-Log übernommen: " + A.wc_text(w), "en": "Taken from the Arena log: " + A.wc_text(w)}
+    return "Wildcards", not fehler, fehler or ok
 
 
 def sammlung_liste() -> str:

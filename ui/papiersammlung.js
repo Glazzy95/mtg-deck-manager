@@ -115,8 +115,7 @@
     ),
   );
 
-  const zahl = (x) =>
-    x.toLocaleString(DM.lang() === "de" ? "de-DE" : "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const zahl = DM.zahl;
   const eur = (x) => zahl(x) + " €";
   const preis = (n) => {
     const k = preise && preise[n];

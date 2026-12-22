@@ -208,15 +208,25 @@ bk = {
         "Island": k("land"),
     },
 }
-e = db.check_brawl("t", {"Opt": 1, "A-Opt": 1, "Hare": 7, "Island": 90}, {"Boss": 1}, bk)
+de = lambda fehler: [x["de"] for x in fehler]
+e = de(db.check_brawl({"Opt": 1, "A-Opt": 1, "Hare": 7, "Island": 90}, {"Boss": 1}, bk))
+ok(sum("mehrfach" in x for x in e) == 1, "A-Opt und Opt: ein Fehler, nicht zwei: " + str(e))
 ok(any("Opt mehrfach" in x for x in e) and not any("Hare" in x for x in e), "A-Opt, up to seven: " + str(e))
 ok(any("nicht legendaer" in x for x in e), "Kommandeur nicht legendaer: " + str(e))
-e = db.check_brawl("t", {"Hare": 8, "Island": 91}, {"Boss": 1}, bk)
+e = de(db.check_brawl({"Hare": 8, "Island": 91}, {"Boss": 1}, bk))
 ok(any("Hare mehr als 7" in x for x in e), "up to seven: 8 Kopien zu viel: " + str(e))
-e = db.check("t", {"Hare": 7, "Island": 53}, {}, {"karten": {"Hare": bk["karten"]["Hare"], "Island": k("land")}})
+e = de(db.check({"Hare": 7, "Island": 53}, {}, {"karten": {"Hare": bk["karten"]["Hare"], "Island": k("land")}}))
 ok(not any("Hare" in x for x in e), "up to seven: 7 Kopien ok: " + str(e))
-e = db.check("t", {"Hare": 8, "Island": 52}, {}, {"karten": {"Hare": bk["karten"]["Hare"], "Island": k("land")}})
+e = de(db.check({"Hare": 8, "Island": 52}, {}, {"karten": {"Hare": bk["karten"]["Hare"], "Island": k("land")}}))
 ok(any("Hare mehr als 7" in x for x in e), "up to seven: 8 Kopien Fehler (Standard): " + str(e))
+# Audit 16: "A-X" und "X" sowie "X // Y" und "X" sind dieselbe Karte, auch ueber Haupt- und Nebendeck
+e = db.check({"Opt": 3, "A-Opt": 1, "Fire // Ice": 3, "Island": 53}, {"Opt": 1, "Fire": 1}, None)
+ok(e == [{"de": "A-Opt mehr als 4 Kopien", "en": "A-Opt more than 4 copies"}], "gleiche Karte zusammen gezaehlt: " + str(e))
+# Audit 16: Arena nennt den Begleiter im Block Companion und noch einmal im Sideboard: eine Karte
+_, m, s, _ = db.parse_lines(["Companion", "1 Lurrus", "", "Deck", "60 Island", "", "Sideboard", "1 Lurrus", "2 Opt"])
+ok((m, s) == ({"Island": 60}, {"Lurrus": 1, "Opt": 2}), "Begleiter einmal gezaehlt: " + str((m, s)))
+_, m, s, _ = db.parse_lines(["Companion", "1 Lurrus", "", "Deck", "60 Island"])
+ok(s == {"Lurrus": 1}, "Begleiter nur im Block: im Sideboard: " + str(s))
 zeilen = ["# Format: Brawl", "Commander", "1 Boss", "", "Companion", "1 Lurrus", "", "Deck", "99 Island"]
 _, m, s, _ = db.parse_lines(zeilen)
 _, m2, s2, _ = db.parse_lines(zeilen[1:], "Brawl")  # ohne Kopfzeile: Format von aussen
@@ -225,10 +235,14 @@ ok((m, s) == ({"Island": 99}, {"Boss": 1}), "Begleiter bei Brawl nicht in der Ko
 # F-3-1: fehlende oder kaputte wildcards.json / Sammlung -> Exit 2 mit Meldung, kein Traceback (1 = Regelfehler)
 dw, dc = os.path.join(T, "wildcards.json"), os.path.join(T, "out", "mtga_collection.json")
 os.remove(os.path.join(T, "decks", "c.txt"))  # Historic ohne karten_Historic.json bricht --alle vorher mit Exit 2 ab
-w("decks/x.txt", H + "4 Opt" + chr(10) + "56 Forest" + chr(10))
+w("decks/x.txt", H + "4 Neu" + chr(10) + "56 Forest" + chr(10))
 os.remove(dw)
 r = rc("x")
 ok(r.returncode == 2 and "wildcards.json" in r.stdout and "Traceback" not in r.stderr, "F-3-1 wildcards.json fehlt, einzel exit 2: " + r.stdout + r.stderr)
+w("decks/y.txt", H + "4 Nope" + chr(10) + "56 Forest" + chr(10))
+r = rc("y")
+ok(r.returncode == 1 and "Nope not legal in this format" in r.stdout, "Regelfehler schlaegt fehlende Wildcards, zweisprachig: " + r.stdout)
+os.remove(os.path.join(T, "decks", "y.txt"))
 r = rc("--alle")
 ok(r.returncode == 2 and "wildcards.json" in r.stdout and "Traceback" not in r.stderr, "F-3-1 wildcards.json fehlt, --alle exit 2: " + r.stdout + r.stderr)
 w("wildcards.json", "{kaputt")

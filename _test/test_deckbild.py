@@ -24,6 +24,7 @@ class T(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.t = Path(t.name)
+        deckbild._offline["bis"] = 0.0
         self.text = "Deck\n2 Alpha\n4 Beta\n4 Gamma\n20 Island\n"
         self.antwort = {
             "artist": "Ann Artist",
@@ -72,11 +73,34 @@ class T(unittest.TestCase):
         self.netz.side_effect = deckbild.http.client.IncompleteRead(b"")
         self.antwort = {"artist": "A", "image_uris": {"art": "https://cards.scryfall.io/a.webp"}}
         self.assertEqual(self.hole(), (200, deckbild.LEER))  # Uebertragung abgebrochen
+        deckbild._offline["bis"] = 0.0
         self.http.side_effect = OSError
         self.assertEqual(self.hole(), (200, deckbild.LEER))  # offline
         self.text = "Deck\n60 Island\n"
         self.assertEqual(self.hole(), (200, deckbild.LEER))
         self.assertEqual(deckbild.g_deckbild({"deck": "../x"})[0], 400)
+
+    def test_offline_sperrzeit(self):
+        """#11: nach einem Netzfehler probiert das naechste Deck nichts; nach der Sperrzeit wieder. 404 sperrt nicht."""
+        self.http.side_effect = OSError
+        self.assertEqual(self.hole(), (200, deckbild.LEER))
+        self.text = "Deck\n4 Beta\n"
+        self.assertEqual(self.hole(), (200, deckbild.LEER))
+        self.assertEqual(self.http.call_count, 1)
+        deckbild._offline["bis"] = 0.0
+        self.http.side_effect = deckbild.urllib.error.HTTPError("u", 404, "weg", {}, None)
+        self.hole()
+        self.hole()
+        self.assertEqual(self.http.call_count, 3)
+
+    def test_offline_beim_nachladen(self):
+        """Fehlende Kartendaten: papierdb meldet offline, das naechste Deck fragt nicht noch einmal."""
+        nach = mock.Mock(return_value={"neu": 0, "unbekannt": ["Neu"], "offline": True})
+        self.text = "Deck\n4 Neu\n"
+        with mock.patch.object(deckbild.papierdb, "nachladen", nach):
+            self.hole()
+            self.hole()
+        self.assertEqual(nach.call_count, 1)
 
     def test_kein_webp(self):
         self.netz.side_effect = lambda *_a, **_k: io.BytesIO(b"<html>")

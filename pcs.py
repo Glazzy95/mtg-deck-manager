@@ -135,9 +135,10 @@ def ersetzen(out, quellen):
             name = os.path.basename(q)
             log.info("go-sync ersetzen %s: %s", name, type(e).__name__)
             if _zuruecknehmen(fertig, alt):
-                return f"Ersetzen fehlgeschlagen ({name}); Rücknahme unvollständig, Sammlung neu holen."
-            offen = "Datei evtl. in einem anderen Programm geöffnet"
-            return f"Ersetzen fehlgeschlagen ({name}; {offen}). Alte Sammlung bleibt."
+                return (f"Ersetzen fehlgeschlagen ({name}); Rücknahme unvollständig, Sammlung neu holen. / "
+                        f"Replacing failed ({name}); undo incomplete, fetch the collection again.")
+            return (f"Ersetzen fehlgeschlagen ({name}; Datei evtl. in einem anderen Programm geöffnet). Alte Sammlung bleibt. / "
+                    f"Replacing failed ({name}; maybe open in another program). The old collection stays.")
     for _, a in fertig:
         if not a:
             continue

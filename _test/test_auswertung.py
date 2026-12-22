@@ -50,9 +50,10 @@ class Auswertung(unittest.TestCase):
         self.assertEqual(keys, sorted(keys))
         self.assertEqual(keys, ["2026-11", "2026-12", "2027-01"])
 
-    def test_quote_gerundet(self):
+    def test_quote_ungerundet(self):
+        """Nur die Anzeige rundet: 0,3346 darf nicht erst 0,335 und dann 34 % werden."""
         p3 = next(x for x in self.r["stufe"] if x["k"] == "P3")
-        self.assertEqual(p3["quote"], 0.667)
+        self.assertEqual(p3["quote"], 2 / 3)
 
     def test_freitext_nicht_im_ergebnis(self):
         text = str(self.r)

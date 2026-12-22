@@ -187,10 +187,20 @@ class Papierdb(unittest.TestCase):
         self.assertEqual((r["neu"], len(r["unbekannt"])), (0, 80))
         self.assertFalse((Path(self.tmp.name) / "out" / "papier_karten.json").exists())
 
+    def test_http_fehler_ist_nicht_offline(self):
+        """HTTP 500 heisst: Netz da. deckbild sperrt dann nicht."""
+        fehler = papierdb.urllib.error.HTTPError("u", 500, "x", {}, None)
+        alt = papierdb._holen
+        papierdb._holen = lambda _p: (_ for _ in ()).throw(fehler)
+        try:
+            self.assertNotIn("offline", papierdb.nachladen(["Sol Ring"]))
+        finally:
+            papierdb._holen = alt
+
     def test_offline(self):
         preise.API = "http://127.0.0.1:9"
         r = papierdb.nachladen(["Sol Ring", "Forest"])
-        self.assertEqual(r, {"neu": 0, "unbekannt": ["Forest", "Sol Ring"]})
+        self.assertEqual(r, {"neu": 0, "unbekannt": ["Forest", "Sol Ring"], "offline": True})
         self.assertEqual(papierdb.lesen(), {"stand": None, "karten": {}})
         self.assertEqual(papierdb.nachladen([]), {"neu": 0, "unbekannt": []})
 

@@ -189,7 +189,7 @@
           h("span", null, k.typ || ""),
           h("span", null, t.bes2(k.besitz || 0, mx)),
         ];
-        if (papier && k.eur != null) l2.push(h("span", null, Number(k.eur).toFixed(2) + " EUR"));
+        if (papier && k.eur != null) l2.push(h("span", null, DM.zahl(k.eur) + " EUR"));
         if (k.legal === false) l2.push(h("span", { class: "x" }, t.ohne));
         const row = h(
           "div",

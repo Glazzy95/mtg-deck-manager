@@ -135,6 +135,9 @@ class T(unittest.TestCase):
             ps.setzen({"Opt": 1})
             r = ps.einkauf(None, None)
             self.assertEqual([(z["name"], z["n"], z["eur"]) for z in r["zeilen"]], [("Opt", 3, 0.5)])
+            # Audit 16: "Fire // Ice" und "Fire" sind eine Karte, angezeigt wird der volle Name
+            (d / "a.txt").write_text("Deck\n2 Fire\n\nSideboard\n1 Fire // Ice\n", encoding="utf-8")
+            self.assertEqual([(z["name"], z["n"]) for z in ps.einkauf(None, None)["zeilen"]], [("Fire // Ice", 3)])
         finally:
             ps.DECKS = alt
 

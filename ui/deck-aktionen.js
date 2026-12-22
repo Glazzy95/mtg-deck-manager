@@ -24,7 +24,8 @@
     Timeless: "T",
     Brawl: "B",
   };
-  const NICHT_LEGAL = "nicht legal im Format"; // Endung der Fehlertexte aus deckbau.check
+  // Fehler {de,en} aus deckbau.check: Kennung ist das Ende des deutschen Textes (deckbau.NICHT_LEGAL)
+  const illegal = (e) => !!e && String(e.de || "").endsWith("nicht legal im Format");
   const TX = {
     de: {
       knopf: "Legal machen",
@@ -113,7 +114,7 @@
     ];
     if (r.aufgefuellt) li.push(zeile("+" + r.aufgefuellt, l.aufL));
     const kids = [h("h3", null, l.liste), h("ul", { class: "keys" }, li)];
-    const rest = (r.fehler || []).filter((e) => typeof e === "string" && e.endsWith(NICHT_LEGAL));
+    const rest = (r.fehler || []).filter(illegal).map((e) => DM.t(e));
     if (rest.length) kids.push(h("p", { class: "bad" }, l.rest + " " + rest.join("; ")));
     kids.push(h("p", { class: "hint" }, l.hinweis));
     box.replaceChildren(...kids);
@@ -160,7 +161,7 @@
     nur: "arena",
     render: (a) => {
       const f = a && Array.isArray(a.fehler) ? a.fehler : [];
-      bE.hidden = !f.some((e) => typeof e === "string" && e.endsWith(NICHT_LEGAL));
+      bE.hidden = !f.some(illegal);
       return false; // Standard-Anzeige bleibt
     },
   });

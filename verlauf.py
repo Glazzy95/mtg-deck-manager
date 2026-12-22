@@ -57,7 +57,7 @@ def _lesen(did: str, v: str | None, modus: str = "arena"):
     p = b / f"{did}.txt" if v is None else (_ordner(did, modus) or b) / f"{v}.txt"
     if not p.is_file():
         return None
-    fmt, main, side, _ = deckbau.parse_lines(p.read_text(encoding="utf-8").splitlines())
+    fmt, main, side, _ = deckbau.parse(p)
     return fmt, main, side
 
 
